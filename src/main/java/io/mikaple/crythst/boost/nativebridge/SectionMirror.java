@@ -31,14 +31,17 @@ import java.util.Arrays;
 public final class SectionMirror {
     private final ServerLevel level;
     private final long handle;
+    private final boolean mirrorStates;
     private final LongOpenHashSet known = new LongOpenHashSet();
     private final long[] scratch = new long[64];
-    private final int[] stateScratch = new int[4096];
+    private final int[] stateScratch;
     private boolean disabled;
 
-    public SectionMirror(ServerLevel level, long handle) {
+    public SectionMirror(ServerLevel level, long handle, boolean mirrorStates) {
         this.level = level;
         this.handle = handle;
+        this.mirrorStates = mirrorStates;
+        this.stateScratch = mirrorStates ? new int[4096] : null;
     }
 
     /** Ensures the section containing {@code pos} is mirrored, if loaded. */
@@ -90,28 +93,32 @@ public final class SectionMirror {
         LevelChunkSection section = sections[sectionIndex];
 
         Arrays.fill(scratch, 0L);
-        Arrays.fill(stateScratch, 0);
+        if (mirrorStates) {
+            Arrays.fill(stateScratch, 0);
+        }
         if (!section.hasOnlyAir() && section.maybeHas(state -> !state.isAir())) {
             for (int y = 0; y < 16; y++) {
                 for (int z = 0; z < 16; z++) {
                     for (int x = 0; x < 16; x++) {
                         BlockState state = section.getBlockState(x, y, z);
                         int index = (y << 8) | (z << 4) | x;
-                        stateScratch[index] = Block.getId(state);
+                        if (mirrorStates) {
+                            stateScratch[index] = Block.getId(state);
+                        }
                         if (!state.isAir()) {
                             scratch[index >>> 6] |= 1L << (index & 63);
                         }
                     }
                 }
             }
-        } else {
+        } else if (mirrorStates) {
             // Air-only section: all state ids are the air state.
             int airId = Block.getId(section.getBlockState(0, 0, 0));
             Arrays.fill(stateScratch, airId);
         }
 
         int result = NativeBridge.setSectionMask(handle, sectionX, sectionY, sectionZ, scratch);
-        if (result == 0) {
+        if (result == 0 && mirrorStates) {
             result = NativeBridge.setSectionStates(handle, sectionX, sectionY, sectionZ, stateScratch);
         }
         if (result == 0) {
@@ -132,7 +139,8 @@ public final class SectionMirror {
         if (!known.contains(SectionPos.asLong(sectionX, sectionY, sectionZ))) {
             return;
         }
-        NativeBridge.setBlock(handle, pos.asLong(), Block.getId(state), state.isAir());
+        NativeBridge.setBlock(handle, pos.asLong(),
+                mirrorStates ? Block.getId(state) : 0, state.isAir());
     }
 
     /** Drops every mirrored section of an unloading chunk. */

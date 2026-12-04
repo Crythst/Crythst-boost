@@ -123,7 +123,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "nativeEngine": true,
   "nativeScheduledTicks": false,
   "skipAirUpdates": true,
-  "skipNoopBlockUpdates": true,
+  "skipNoopBlockUpdates": false,
   "nativeWireSourceOrder": false,
   "nativeWireNetwork": false,
   "maxChainedUpdatesOverride": -1,
@@ -139,7 +139,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `nativeEngine` | 是否使用 Rust 引擎；用于 A/B |
 | `nativeScheduledTicks` | 实验：用 native 最小堆替代 `LevelTicks` 的 O(chunks) 扫描（默认关） |
 | `skipAirUpdates` | 跳过可证明无副作用的空气更新（默认开） |
-| `skipNoopBlockUpdates` | 跳过 `neighborChanged`/`updateShape` 为默认空实现的方块更新（默认开；对全局 mixin 修改 `BlockBehaviour` 的服可关） |
+| `skipNoopBlockUpdates` | 跳过 `neighborChanged`/`updateShape` 为默认空实现的方块更新（默认关；客户端/全局 mixin 兼容性考虑，确认服务端环境后再开） |
 | `nativeWireSourceOrder` | 用 Rust 精确复刻红石粉 7 个二阶更新源的 JDK HashSet 顺序；默认关（实测 JNI/数组开销略大于 Java HashSet） |
 | `nativeWireNetwork` | 实验：Rust 求解有界导线网络并批量应用功率；最终状态随机对拍通过，但不保证逐回调 micro-timing，默认关 |
 | `maxChainedUpdatesOverride` | `-1` 使用 Minecraft 传入的链式上限；不建议改 |

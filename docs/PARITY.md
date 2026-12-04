@@ -103,7 +103,7 @@ Rust 用 `EXEC_MULTI_INIT` 把“第一个方向 + 初始化请求”交给 Java
 
 ## 5. No-op 方块更新
 
-`skipNoopBlockUpdates` 只跳过满足以下条件的目标：
+`skipNoopBlockUpdates` **默认关闭**（客户端环境曾观察到 state 镜像/跳过逻辑带来额外开销和兼容风险）。开启后只跳过满足以下条件的目标：
 
 - `state.isAir()`；或
 - 方块类及其父类没有覆写 `neighborChanged`（`neighborChanged` 是 `BlockBehaviour` 的空实现）；或
