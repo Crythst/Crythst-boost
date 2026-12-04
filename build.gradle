@@ -1,0 +1,149 @@
+plugins {
+    id 'java-library'
+    id 'net.fabricmc.fabric-loom' version '1.18-SNAPSHOT'
+}
+
+group = 'io.mikaple.crythst.boost'
+version = project.mod_version
+
+base {
+    archivesName = "crythst-boost-${minecraft_version}"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(java_version as int)
+    withSourcesJar()
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'Fabric'
+        url = 'https://maven.fabricmc.net/'
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+
+    implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+loom {
+    mods {
+        crythst_boost {
+            sourceSet sourceSets.main
+        }
+    }
+    runs {
+        server {
+            server()
+            name = 'Crythst Boost Server'
+            runDir = 'runs/server'
+            vmArgs '-Xms512m', '-Xmx2G'
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rust native library
+// ---------------------------------------------------------------------------
+
+def osName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def osDir = osName.contains('win') ? 'windows' : (osName.contains('mac') ? 'osx' : 'linux')
+def archName = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
+def archDir = (archName.contains('aarch64') || archName.contains('arm64')) ? 'arm64' : 'x86_64'
+def nativeFileName = osName.contains('win') ? 'crythst_boost.dll'
+        : (osName.contains('mac') ? 'libcrythst_boost.dylib' : 'libcrythst_boost.so')
+def rustProfileDir = osName.contains('win') ? 'release' : 'release'
+def rustOutput = layout.projectDirectory.file("native/target/${rustProfileDir}/${nativeFileName}")
+def generatedNativeResources = layout.buildDirectory.dir('generated/native-resources')
+def skipRust = providers.gradleProperty('skipRust').map { it.toBoolean() }.getOrElse(false)
+
+tasks.register('buildRust', Exec) {
+    group = 'build'
+    description = 'Builds the Crythst Boost Rust native library for the host platform.'
+    workingDir = layout.projectDirectory.dir('native')
+    commandLine 'cargo', 'build', '--release', '-p', 'crythst-boost-jni'
+    inputs.files(fileTree('native') {
+        include '**/*.rs'
+        include '**/Cargo.toml'
+        include '**/Cargo.lock'
+    })
+    outputs.file(rustOutput)
+    onlyIf { !skipRust }
+}
+
+tasks.register('collectNativeLibraries', Copy) {
+    group = 'build'
+    description = 'Collects host-built and prebuilt Rust libraries into the mod jar resource layout.'
+    dependsOn tasks.named('buildRust')
+    // The host build always wins for the platform running Gradle.
+    from(rustOutput) {
+        into "native/${osDir}/${archDir}"
+    }
+    // Cross-compiled / CI-built libraries live under
+    // native/prebuilt/<os>/<arch>/<library>.
+    from('native/prebuilt') {
+        include '**/*'
+        into 'native'
+    }
+    into generatedNativeResources
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+sourceSets {
+    main {
+        resources {
+            srcDir generatedNativeResources
+        }
+    }
+}
+
+tasks.named('processResources').configure {
+    dependsOn tasks.named('collectNativeLibraries')
+    def properties = [
+            version              : project.version,
+            mod_id               : project.mod_id,
+            mod_name             : project.mod_name,
+            mod_author           : project.mod_author,
+            description          : project.description,
+            license              : project.license,
+            minecraft_version    : project.minecraft_version,
+            fabric_loader_version: project.fabric_loader_version,
+            fabric_version       : project.fabric_version
+    ]
+    inputs.properties(properties)
+    filesMatching(['fabric.mod.json']) {
+        expand properties
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = java_version as int
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('sourcesJar').configure {
+    dependsOn tasks.named('collectNativeLibraries')
+    exclude 'native/**'
+}
+
+jar {
+    from('LICENSE') {
+        rename { 'LICENSE-crythst-boost' }
+    }
+    from('NOTICE') {
+        rename { 'NOTICE-crythst-boost' }
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+test {
+    useJUnitPlatform()
+}

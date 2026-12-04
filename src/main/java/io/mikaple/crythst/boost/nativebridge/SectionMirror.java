@@ -1,0 +1,150 @@
+package io.mikaple.crythst.boost.nativebridge;
+
+import io.mikaple.crythst.boost.CrythstBoost;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.redstone.NeighborUpdater;
+
+import java.util.Arrays;
+
+/**
+ * Mirrors a conservative "is this position air?" bit for every 16x16x16
+ * section that the native engine has actually seen.
+ *
+ * <p>Only loaded sections are mirrored, and only on demand. A section that is
+ * not mirrored is treated as unknown by Rust, which then lets Java execute the
+ * update. This makes the fast path opt-in per section and keeps correctness
+ * when chunks unload or mods write directly to section storage.</p>
+ *
+ * <p>The mirror is a pure read cache: it never changes world state and never
+ * consumes the level random. It is updated from the vanilla
+ * {@code LevelChunk.setBlockState} return hook, i.e. after every accepted
+ * block write.</p>
+ */
+public final class SectionMirror {
+    private final ServerLevel level;
+    private final long handle;
+    private final LongOpenHashSet known = new LongOpenHashSet();
+    private final long[] scratch = new long[64];
+    private boolean disabled;
+
+    public SectionMirror(ServerLevel level, long handle) {
+        this.level = level;
+        this.handle = handle;
+    }
+
+    /** Ensures the section containing {@code pos} is mirrored, if loaded. */
+    public void ensure(BlockPos pos) {
+        ensure(
+                SectionPos.blockToSectionCoord(pos.getX()),
+                SectionPos.blockToSectionCoord(pos.getY()),
+                SectionPos.blockToSectionCoord(pos.getZ())
+        );
+    }
+
+    /** Ensures the six neighbours of a multi-neighbour update are mirrored. */
+    public void ensureAround(BlockPos pos) {
+        ensure(pos);
+        for (Direction direction : NeighborUpdater.UPDATE_ORDER) {
+            ensure(pos.relative(direction));
+        }
+    }
+
+    /** Ensures one section by section coordinates. */
+    public void ensure(int sectionX, int sectionY, int sectionZ) {
+        if (disabled) {
+            return;
+        }
+        long key = SectionPos.asLong(sectionX, sectionY, sectionZ);
+        if (known.contains(key)) {
+            return;
+        }
+
+        LevelChunk chunk = level.getChunkSource().getChunkNow(sectionX, sectionZ);
+        if (chunk == null) {
+            return;
+        }
+        int sectionIndex = chunk.getSectionIndexFromSectionY(sectionY);
+        LevelChunkSection[] sections = chunk.getSections();
+        if (sectionIndex < 0 || sectionIndex >= sections.length) {
+            return;
+        }
+        LevelChunkSection section = sections[sectionIndex];
+
+        Arrays.fill(scratch, 0L);
+        if (!section.hasOnlyAir() && section.maybeHas(state -> !state.isAir())) {
+            for (int y = 0; y < 16; y++) {
+                for (int z = 0; z < 16; z++) {
+                    for (int x = 0; x < 16; x++) {
+                        if (!section.getBlockState(x, y, z).isAir()) {
+                            int index = (y << 8) | (z << 4) | x;
+                            scratch[index >>> 6] |= 1L << (index & 63);
+                        }
+                    }
+                }
+            }
+        }
+
+        int result = NativeBridge.setSectionMask(handle, sectionX, sectionY, sectionZ, scratch);
+        if (result == 0) {
+            known.add(key);
+        } else {
+            disable("setSectionMask returned " + result);
+        }
+    }
+
+    /** Updates the bit for an accepted block write in a mirrored section. */
+    public void onBlockChanged(BlockPos pos, boolean air) {
+        if (disabled) {
+            return;
+        }
+        int sectionX = SectionPos.blockToSectionCoord(pos.getX());
+        int sectionY = SectionPos.blockToSectionCoord(pos.getY());
+        int sectionZ = SectionPos.blockToSectionCoord(pos.getZ());
+        if (!known.contains(SectionPos.asLong(sectionX, sectionY, sectionZ))) {
+            return;
+        }
+        NativeBridge.setBlock(handle, pos.asLong(), air);
+    }
+
+    /** Drops every mirrored section of an unloading chunk. */
+    public void onChunkUnload(LevelChunk chunk) {
+        if (disabled) {
+            return;
+        }
+        int chunkX = chunk.getPos().x();
+        int chunkZ = chunk.getPos().z();
+        for (int sectionY = level.getMinSectionY(); sectionY <= level.getMaxSectionY(); sectionY++) {
+            long key = SectionPos.asLong(chunkX, sectionY, chunkZ);
+            if (known.remove(key)) {
+                NativeBridge.removeSection(handle, chunkX, sectionY, chunkZ);
+            }
+        }
+    }
+
+    /** Forgets everything. The next access rebuilds masks lazily. */
+    public void clear() {
+        if (!disabled) {
+            NativeBridge.clearSections(handle);
+        }
+        known.clear();
+    }
+
+    public int knownSections() {
+        return known.size();
+    }
+
+    private void disable(String reason) {
+        if (disabled) {
+            return;
+        }
+        disabled = true;
+        CrythstBoost.LOGGER.error("Crythst Boost section mirror disabled ({}); "
+                + "air fast-path falls back to conservative execution", reason);
+    }
+}

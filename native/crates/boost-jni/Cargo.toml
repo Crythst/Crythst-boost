@@ -1,0 +1,14 @@
+[package]
+name = "crythst-boost-jni"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "crythst_boost"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+crythst-boost-core = { path = "../boost-core" }
+jni = "0.21"

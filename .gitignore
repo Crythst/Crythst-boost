@@ -1,0 +1,17 @@
+# Gradle / Loom
+.gradle/
+build/
+runs/
+loom-cache/
+
+# Rust
+native/target/
+native/prebuilt/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store

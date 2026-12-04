@@ -1,0 +1,80 @@
+package io.mikaple.crythst.boost.nativebridge;
+
+import java.nio.ByteBuffer;
+
+/**
+ * Raw JNI surface. All state is addressed by an opaque {@code long} handle;
+ * no Java object is retained natively.
+ */
+public final class NativeBridge {
+    public static final boolean AVAILABLE;
+    public static final String LOAD_ERROR;
+
+    private NativeBridge() {
+    }
+
+    public static boolean available() {
+        return AVAILABLE;
+    }
+
+    public static native long createEngine(int maxChained, boolean skipAir, boolean redstoneExperiments);
+
+    public static native void destroyEngine(long handle);
+
+    public static native int setSectionMask(long handle, int sectionX, int sectionY, int sectionZ, long[] mask);
+
+    public static native void removeSection(long handle, int sectionX, int sectionY, int sectionZ);
+
+    public static native void clearSections(long handle);
+
+    public static native boolean hasSection(long handle, int sectionX, int sectionY, int sectionZ);
+
+    public static native void setBlock(long handle, long packedPos, boolean air);
+
+    public static native void setConfig(long handle, boolean skipAir, int maxChained);
+
+    /**
+     * Ingests {@code inputCount} records from {@code input} and writes at most
+     * one executable record to {@code output}.
+     *
+     * @return {@code 1} when a record was written, {@code 0} when the cascade
+     *         is idle, {@code -1} on a native/protocol error
+     */
+    public static native int step(long handle, ByteBuffer input, int inputCount, ByteBuffer output);
+
+    /**
+     * Supplies the lazily initialised orientation index for the top
+     * {@code MultiNeighborUpdate}. Returns {@code 0} on success.
+     */
+    public static native int resolveMultiOrientation(long handle, int orientationIndex);
+
+    public static native void reset(long handle);
+
+    public static native int getStats(long handle, ByteBuffer output);
+
+    public static native int recordBytes();
+
+    public static native int recordFields();
+
+    static {
+        boolean available = false;
+        String error = "not loaded";
+        try {
+            NativeLoader.load();
+            available = NativeLoader.isLoaded();
+            // A tiny sanity check guards against a stale binary with a
+            // different record layout.
+            if (available && recordBytes() != UpdateRecord.BYTES) {
+                error = "native record size mismatch: " + recordBytes() + " != " + UpdateRecord.BYTES;
+                available = false;
+            }
+        } catch (Throwable t) {
+            error = t.getMessage();
+            if (error == null || error.isBlank()) {
+                error = t.toString();
+            }
+        }
+        AVAILABLE = available;
+        LOAD_ERROR = error;
+    }
+}

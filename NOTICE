@@ -1,0 +1,10 @@
+Crythst Boost
+Copyright (c) 2026 mikaple
+
+This project is an independent, MIT-licensed Fabric mod. It is not a fork of
+Minecraft, Fabric, Crythst, Sable, or any other project. Minecraft class names
+and behaviour are referenced for interoperability only.
+
+Minecraft is copyright Mojang Studios / Microsoft. Fabric Loader and Fabric API
+are copyright their respective contributors and licensed under Apache-2.0.
+The JNI boundary uses the `jni` Rust crate, dual-licensed MIT OR Apache-2.0.

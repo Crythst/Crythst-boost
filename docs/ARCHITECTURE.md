@@ -1,0 +1,229 @@
+# 架构
+
+## 1. 分层
+
+```text
+Fabric server
+  ServerLevel (vanilla)
+    Level.neighborUpdater  <-- 被替换为 NativeCollectingNeighborUpdater
+      NativeEngine (Java)
+        NativeBridge (JNI)
+          crythst_boost_core::Engine (Rust)
+```
+
+- `Level.neighborUpdater` 在 vanilla 中是 `protected final CollectingNeighborUpdater`。Mixin 通过 `@Shadow @Final @Mutable` 允许一次性替换。
+- 客户端 `ClientLevel` 不安装（`ServerLevel` 构造器 TAIL 才调用 `BoostServer.install`）。
+- 每个 `ServerLevel` 一个 Rust `Engine`，包括 Crythst 的辅助 void level。
+
+## 2. 为什么替换 Updater，而不是 `@Overwrite`
+
+`CollectingNeighborUpdater` 的 `NeighborUpdates` 是私有接口/私有 record；直接 `@Overwrite` 会与其他 mixin 冲突，也无法复用私有状态。
+
+替换整个 updater 的好处：
+
+- 只依赖公开构造函数和公开方法；
+- 其他 mod 对 `CollectingNeighborUpdater` 的 mixin 仍然作用在父类上；
+- native 失败时可以随时替换回 `new CollectingNeighborUpdater(level, maxChained)`。
+
+`NativeCollectingNeighborUpdater` 继承 vanilla 类，并在 native 不可用时调用 `super`，因此回退路径不需要重新实现 Java 调度。
+
+## 3. 记录布局
+
+Java 与 Rust 共享 12 个 64 位字段，共 96 字节。所有字段都是 native-endian；Java 使用 `ByteBuffer.order(ByteOrder.nativeOrder())`。
+
+| 字段 | 含义 |
+| --- | --- |
+| `kind` | 输入/输出类型 |
+| `pos` | packed `BlockPos.asLong`（执行目标） |
+| `aux_pos` | packed 辅助位置（shape 的邻居、multi 的 source） |
+| `state_id` | `Block.getId(BlockState)` |
+| `block_id` | `BuiltInRegistries.BLOCK.getId(Block)` |
+| `orientation` | `Orientation.getIndex()`，`-1` 表示 null |
+| `direction` | `NeighborUpdater.UPDATE_ORDER` 的下标 0..5，`-1` 表示 null |
+| `update_flags` | shape flags；multi 的第一个方向标记 |
+| `update_limit` | shape limit；multi 的 skip direction |
+| `moved_by_piston` | full update 的 `movedByPiston` |
+| `state_air` | full update 入队时捕获的状态是否空气 |
+| `reserved` | 对齐/扩展 |
+
+输入 kind：
+
+- `KIND_SIMPLE`：`neighborChanged(pos, block, orientation)`；
+- `KIND_FULL`：`neighborChanged(state, pos, block, orientation, moved)`；
+- `KIND_MULTI`：`updateNeighborsAtExceptFromFacing(pos, block, skip, orientation)`；
+- `KIND_SHAPE`：`shapeUpdate(direction, neighborState, pos, neighborPos, flags, limit)`。
+
+输出 kind：
+
+- `EXEC_SIMPLE`：Java 查 `getBlockState(pos)` 后执行 `executeUpdate`；
+- `EXEC_FULL`：Java 用记录里的 `state_id` 执行；
+- `EXEC_MULTI_INIT`：Java 执行 Multi 的第一个方向，并初始化 orientation；
+- `EXEC_MULTI_DIR`：Java 执行 Multi 的后续方向；
+- `EXEC_SHAPE`：Java 执行 `executeShapeUpdate`。
+
+## 4. Rust 调度
+
+Rust `Engine` 保存：
+
+```text
+max_chained: i32
+skip_air: bool
+redstone_experiments: bool
+active: bool
+count: i32
+stack: Vec<Pending>
+added: Vec<Pending>
+sections: HashMap<SectionKey, SectionMask>
+stats
+```
+
+`Pending` 是四种输入之一；`Multi` 额外保存：
+
+```text
+orientation: i32
+orientation_pending: bool
+debug_reported: bool
+skip: i32
+idx: u8
+```
+
+`push_record` 等价于 vanilla `addAndRun`：
+
+```text
+running = active || count > 0
+too_many = max >= 0 && count >= max
+count += 1
+if too_many: 丢弃；如果原本空闲则 count = 0
+else if running: added.push(update)
+else: stack.push(update); active = true
+```
+
+`step` 等价于 vanilla `runUpdates` 的一次推进：
+
+```text
+if !active: return Idle
+loop:
+  if stack empty && added empty: reset count; active=false; return Idle
+  while added not empty: stack.push(added.pop())
+  top = stack.last()
+  Simple/Full/Shape: pop; 检查空气; 返回执行记录或继续
+  Multi: 如果有 pending orientation: 前进一个方向并返回 EXEC_MULTI_INIT
+         否则前进一个方向; 检查空气; 返回 EXEC_MULTI_DIR 或继续
+```
+
+注意 `added.pop()` + `stack.push()` 的顺序：vanilla 对 `ArrayDeque` 的 `push` 是 addFirst，对 `addedThisLayer` 逆序迭代；Rust 用 Vec 尾部作为栈顶，因此从 `added` 尾部弹出再压栈，得到的顺序等价。
+
+## 5. 微时序关键点
+
+### 5.1 一次 step 只返回一个 Java 回调
+
+vanilla 的 `runNext` 可能产生新的 `addedThisLayer`。在 Java 回调返回之前，Rust 无法知道会新增什么，因此 `step` 在返回一个可执行记录后立即停止。Java 执行回调时产生的记录写入 input buffer，下一次 `step` 先摄入，再按 vanilla 的“先处理当前层新增”规则继续。
+
+这保证：
+
+- 新更新一定在当前 Multi 的下一个方向之前处理；
+- 不会出现“提前执行后续记录”的重排。
+
+### 5.2 Multi orientation 的延迟初始化
+
+vanilla `MultiNeighborUpdate.runNext`：
+
+```java
+BlockPos neighborPos = sourcePos.relative(direction);
+BlockState state = level.getBlockState(neighborPos);
+Orientation orientation = null;
+if (level.enabledFeatures().contains(FeatureFlags.REDSTONE_EXPERIMENTS)) {
+    if (this.orientation == null) {
+        this.orientation = ExperimentalRedstoneUtils.initialOrientation(
+            level, skip == null ? null : skip.getOpposite(), null);
+    }
+    orientation = this.orientation.withFront(direction);
+}
+NeighborUpdater.executeUpdate(level, state, neighborPos, sourceBlock, orientation, false);
+```
+
+`initialOrientation` 内部调用 `Orientation.random(level.getRandom())`，**会消耗随机数**。因此不能：
+
+- 在入队时提前算；
+- 每个方向各算一次；
+- 在 `getBlockState` 之前算。
+
+Rust 的协议：
+
+1. 第一次遇到需要初始化的 Multi，Rust 前进一个方向并返回 `EXEC_MULTI_INIT`，同时保留 `orientation_pending=true`；
+2. Java 严格按照 vanilla 顺序执行：
+   - `notifyDebugMulti`（vanilla debug listener 在 `runNext` 之前）；
+   - `level.getBlockState(neighborPos)`；
+   - `ExperimentalRedstoneUtils.initialOrientation(...)`；
+   - `NativeBridge.resolveMultiOrientation(handle, index)`；
+   - `executeUpdate(..., base.withFront(direction), false)`；
+3. Rust 记录 base orientation，后续方向只做 `withFront`。
+
+这样随机数消费次数和位置都与 vanilla 一致。
+
+### 5.3 空气跳过
+
+只有 `state.isAir()` 的位置会被跳过：
+
+- `AirBlock` 没有覆写 `neighborChanged`（默认空方法）和 `updateShape`（返回自身）；
+- `Block.updateOrDestroy` 在 `newState == blockState` 时直接返回。
+
+因此跳过空气回调不会改变方块状态、不会消耗随机数、不会触发 block entity 或粒子。
+
+未知 section（未加载、未镜像、chunk 已卸载）**不会跳过**，直接交给 Java 保守执行。
+
+### 5.4 链式上限
+
+Rust 的 `count` 与 vanilla 相同：每次入队 +1，整轮 cascade 结束后归零。`maxChainedNeighborUpdates` 来自 level 构造器（通过 accessor mixin 读取），默认不覆盖。
+
+## 6. Section 空气镜像
+
+`SectionMirror` 为每个 16³ section 维护 4096 bit（64 个 `long`）：
+
+- 首次需要某 section 时，用 `ServerChunkCache.getChunkNow` 非加载式读取；
+- 如果 `hasOnlyAir()` 或 `maybeHas(!isAir)` 为 false，直接全 0；
+- 否则遍历 4096 格写入 bit；
+- `LevelChunk.setBlockState` RETURN hook 更新已镜像 section 的对应 bit；
+- chunk unload 时删除该 chunk 的所有 section。
+
+镜像只在 loaded chunk 上建立，因此不会为了优化而加载新区块。
+
+## 7. 失败与回退
+
+- `NativeBridge` 加载失败：`BoostServer.install` 不替换 updater，完全 vanilla。
+- `step` 返回 `-1`、JNI 异常、未知记录：`NativeEngine.fail` 标记失败；当前 cascade 通过 `reset` 清理；后续调用 `NativeCollectingNeighborUpdater.submit*` 返回 false，走 `super`。
+- 配置 `enabled=false`：`reload` 时卸载引擎并恢复 vanilla updater。
+
+## 8. 线程模型
+
+所有入口都在 server thread：
+
+- `ServerLevel` 构造；
+- `LevelChunk.setBlockState`；
+- `ServerChunkEvents.CHUNK_UNLOAD`；
+- 命令执行；
+- `ServerLifecycleEvents`。
+
+Rust 引擎没有内部锁，也不跨线程共享。
+
+## 9. 性能模型
+
+每次方块变化：
+
+- Java 写 96 字节到 direct buffer（若干 `putLong`）；
+- 一次 JNI `step` 摄入当前 pending 记录，返回一条可执行记录；
+- 如果目标 section 已知且为空气：Rust 内部连续跳过，不返回记录，Java 不分配 `BlockPos`、不查 chunk；
+- 如果目标非空气：Java 分配一个 `BlockPos`（vanilla 也会分配）、执行原版回调。
+
+主要收益来自：
+
+1. 空气邻居更新不再进入 Java；
+2. 队列/层叠/方向遍历不再使用 `BlockPos.relative` + `ArrayDeque` + 私有 record 分配；
+3. 大 section 镜像一次建立，后续 O(1) 查询。
+
+成本：
+
+1. 每条非空气更新一次 JNI 往返；
+2. section 首次镜像的 4096 次读取。
+
+因此收益与“空气更新占比”正相关；红石/流体/大型自动化场景通常占比很高。

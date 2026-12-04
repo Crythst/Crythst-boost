@@ -1,0 +1,155 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  rust-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Core scheduling tests
+        working-directory: native
+        run: cargo test -p crythst-boost-core
+
+  native-desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            os: linux
+            arch: x86_64
+            lib: libcrythst_boost.so
+            cross: false
+          - runner: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            os: linux
+            arch: arm64
+            lib: libcrythst_boost.so
+            cross: true
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            os: windows
+            arch: x86_64
+            lib: crythst_boost.dll
+            cross: false
+          - runner: macos-13
+            target: x86_64-apple-darwin
+            os: osx
+            arch: x86_64
+            lib: libcrythst_boost.dylib
+            cross: false
+          - runner: macos-14
+            target: aarch64-apple-darwin
+            os: osx
+            arch: arm64
+            lib: libcrythst_boost.dylib
+            cross: false
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: taiki-e/install-action@cross
+        if: matrix.cross
+      - name: Build (cargo)
+        if: ${{ !matrix.cross }}
+        working-directory: native
+        run: cargo build --release -p crythst-boost-jni --target ${{ matrix.target }}
+      - name: Build (cross)
+        if: matrix.cross
+        working-directory: native
+        run: cross build --release -p crythst-boost-jni --target ${{ matrix.target }}
+      - name: Stage library
+        shell: bash
+        run: |
+          mkdir -p "native/prebuilt/${{ matrix.os }}/${{ matrix.arch }}"
+          cp "native/target/${{ matrix.target }}/release/${{ matrix.lib }}" \
+             "native/prebuilt/${{ matrix.os }}/${{ matrix.arch }}/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.os }}-${{ matrix.arch }}
+          path: native/prebuilt
+          if-no-files-found: error
+
+  native-android:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-linux-android
+            abi: arm64-v8a
+            linker_env: CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER
+            linker: aarch64-linux-android21-clang
+          - target: armv7-linux-androideabi
+            abi: armeabi-v7a
+            linker_env: CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER
+            linker: armv7a-linux-androideabi21-clang
+          - target: i686-linux-android
+            abi: x86
+            linker_env: CARGO_TARGET_I686_LINUX_ANDROID_LINKER
+            linker: i686-linux-android21-clang
+          - target: x86_64-linux-android
+            abi: x86_64
+            linker_env: CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER
+            linker: x86_64-linux-android21-clang
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+          add-to-path: false
+      - name: Build Android
+        working-directory: native
+        env:
+          LINKER_ENV: ${{ matrix.linker_env }}
+          LINKER: ${{ matrix.linker }}
+        run: |
+          export "$LINKER_ENV=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/$LINKER"
+          cargo build --release -p crythst-boost-jni --target ${{ matrix.target }}
+      - name: Stage library
+        run: |
+          mkdir -p "native/prebuilt/android/${{ matrix.abi }}"
+          cp "native/target/${{ matrix.target }}/release/libcrythst_boost.so" \
+             "native/prebuilt/android/${{ matrix.abi }}/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-android-${{ matrix.abi }}
+          path: native/prebuilt
+          if-no-files-found: error
+
+  mod:
+    needs: [rust-test, native-desktop, native-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: native/prebuilt
+          merge-multiple: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build mod jar
+        run: |
+          chmod +x gradlew
+          ./gradlew build -PskipRust=true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crythst-boost-jar
+          path: build/libs/*.jar
+          if-no-files-found: error

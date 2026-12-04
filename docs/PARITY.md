@@ -1,0 +1,135 @@
+# 微时序与正确性
+
+目标：**方块更新的可观察行为与 vanilla 逐条一致**。这里列出论证、测试和已知的非玩法差异。
+
+## 1. 调度顺序
+
+vanilla `CollectingNeighborUpdater` 的语义：
+
+```text
+addAndRun(update):
+  running = count > 0
+  tooMany = max >= 0 && count >= max
+  count++
+  if !tooMany:
+    if running: addedThisLayer.add(update)
+    else:       stack.push(update)
+  if !running: runUpdates()
+
+runUpdates():
+  while stack or addedThisLayer:
+    push addedThisLayer in reverse onto stack
+    clear addedThisLayer
+    next = stack.peek()
+    notify debug listener
+    while addedThisLayer empty:
+      if !next.runNext(level):
+        stack.pop()
+        break
+  finally:
+    clear stack/added; count = 0
+```
+
+Rust `Engine` 逐项复刻：
+
+| vanilla | Rust |
+| --- | --- |
+| `count` | `count` |
+| `stack` (ArrayDeque push=addFirst) | `Vec` 尾部为栈顶 |
+| `addedThisLayer` | `added: Vec` |
+| `runNext` 返回 false 时 pop | Simple/Full/Shape 直接 pop |
+| Multi 的 `idx` | `Pending::Multi.idx` |
+| `finally` 清空 | `finish()` / `reset()` |
+
+`random_schedules_match_the_vanilla_reference_model` 用 300 组随机初始更新、随机子更新、随机链式上限，对拍 Rust 引擎与 Rust 侧独立参考模型；比较每一步的输出 `(kind, pos, direction)`。
+
+## 2. 一次回调一条记录
+
+vanilla 的 `runNext` 执行 Java 方块行为，行为可能调用 `level.setBlock` / `neighborChanged`，从而向 `addedThisLayer` 追加更新。Rust 在 Java 回调返回前无法预知这些更新，因此：
+
+- `step` 返回一条可执行记录后停止；
+- Java 执行回调，期间新提交的记录进入 input buffer；
+- 下一次 `step` 先摄入这些记录，再按 vanilla 规则合并 `added`。
+
+不会把当前 Multi 的后续方向排到新增更新之前。
+
+## 3. 随机数
+
+唯一在调度层消耗 `level.getRandom()` 的是 `MultiNeighborUpdate` 的延迟 `initialOrientation`：
+
+```java
+if (features.contains(REDSTONE_EXPERIMENTS)) {
+    if (this.orientation == null) {
+        this.orientation = ExperimentalRedstoneUtils.initialOrientation(
+            level, skip == null ? null : skip.getOpposite(), null);
+    }
+    orientation = this.orientation.withFront(direction);
+}
+```
+
+关键点：
+
+1. **只在需要时**初始化（`orientation == null` 且 feature 开启）；
+2. **只初始化一次**（保存在 Multi 状态中，后续方向复用）；
+3. **在 `level.getBlockState(neighborPos)` 之后**初始化（vanilla 顺序）。
+
+Rust 用 `EXEC_MULTI_INIT` 把“第一个方向 + 初始化请求”交给 Java；Java 按上述顺序执行，并通过 `resolveMultiOrientation` 把 base orientation 交回 Rust。
+
+测试：
+
+- `multi_orientation_is_lazily_requested_when_experiments_are_on`
+- `multi_orientation_is_not_requested_when_experiments_are_off`
+- `multi_orientation_is_requested_even_when_all_neighbours_are_air`
+- 随机对拍覆盖 experiments=false；experiments=true 的单测覆盖初始化/复用。
+
+## 4. 空气跳过
+
+跳过条件：section 已镜像且 `state.isAir()`。
+
+为什么安全：
+
+- `AirBlock` 继承 `Block`，没有覆写 `neighborChanged` 或 `updateShape`；
+- `BlockBehaviour.BlockStateBase.neighborChanged` 默认空实现；
+- `BlockBehaviour.BlockStateBase.updateShape` 默认返回原状态；
+- `Block.updateOrDestroy` 在 `newState == blockState` 时不做任何事。
+
+因此跳过空气回调：
+
+- 不改变方块状态；
+- 不触发 block entity、粒子、音效；
+- 不消耗 `level.getRandom()`。
+
+未知 section 不做任何假设，交给 Java。
+
+## 5. 链式上限
+
+`maxChainedNeighborUpdates` 从 `CollectingNeighborUpdater` 的私有字段读取（accessor mixin），与 level 构造器传入值一致。`count` 的递增/丢弃/清零时机与 vanilla 相同。
+
+唯一差异：vanilla 在达到上限时用 `LOGGER.error` 打印第一个被跳过的位置；当前版本只累计 `limitSkipped` 计数，不打印同样的日志。这不影响方块状态或时序。
+
+## 6. Debug listener
+
+- Simple/Full/Shape：Java 在执行前通知目标位置，与 vanilla 的 `forEachUpdatedPos` 一致。
+- Multi：第一个方向执行前通知 `UPDATE_ORDER` 中除 skip 外的 6 个位置，与 vanilla 一致。
+- 极端情况：一个 Multi 的所有邻居都是空气，Rust 在第一次方向之后直接跳过剩余方向；如果这是该 Multi 的第一次输出且 experiments 关闭，debug listener 可能没有被调用。vanilla 会调用一次。这只影响 F3 邻居更新调试广播，不影响方块状态、随机数或 tick 顺序。
+
+## 7. 端到端自测
+
+`/crythstboost selftest`：
+
+1. 在 `(10000,100,10000)` 用 native 构建确定性红石线电路；
+2. 临时卸载 native，恢复到 vanilla；
+3. 在 `(10000,100,10040)` 用同样的操作构建；
+4. 逐格比较 8×4×6 区域内的 `Block.getId(BlockState)`；
+5. 重新安装 native。
+
+覆盖：方向顺序、shape 更新、section 空气镜像、记录布局、JNI 往返、重装路径。
+
+这不是完整的 tick-by-tick trace，但能在真实服务端上捕获绝大多数集成回归。
+
+## 8. 已知非玩法差异
+
+1. 上述 debug listener 的全空气 Multi 极端情况；
+2. 达到链式上限时没有打印同样的 error 日志；
+3. 空气回调不再产生 Java 栈帧，因此 profiler 的调用计数会低于 vanilla（这是优化的目的）；
+4. `selftest` 会临时切换 updater，期间其他区块也使用 vanilla；命令是诊断用途，不建议在高峰期运行。

@@ -1,0 +1,102 @@
+package io.mikaple.crythst.boost;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import net.fabricmc.loader.api.FabricLoader;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * Server configuration for Crythst Boost.
+ *
+ * <p>Defaults are chosen to preserve vanilla gameplay exactly. The only
+ * optimisation enabled by default is the air fast-path, which skips callbacks
+ * whose vanilla result is a provable no-op.</p>
+ */
+public final class BoostConfig {
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static volatile BoostConfig instance = new BoostConfig();
+
+    /** Master switch. When false, every level keeps the vanilla updater. */
+    public boolean enabled = true;
+    /** Use the Rust engine. Disable to A/B test against vanilla. */
+    public boolean nativeEngine = true;
+    /**
+     * Skip neighbour/shape callbacks for positions whose state is air. Air's
+     * vanilla {@code handleNeighborChanged} and {@code updateShape} are
+     * provable no-ops, so this does not change update order or RNG use.
+     */
+    public boolean skipAirUpdates = true;
+    /**
+     * Optional override for the vanilla chained-update limit. {@code -1} uses
+     * the value Minecraft passed to the level constructor (recommended).
+     */
+    public int maxChainedUpdatesOverride = -1;
+    /** Log native failures with stack traces. */
+    public boolean logEngineErrors = true;
+    /** Extra per-level counters in `/crythstboost status`. */
+    public boolean debugStats = false;
+    /**
+     * Pre-warm the native section mirror when a Crythst world region becomes
+     * active. This is inert when Crythst is not installed.
+     */
+    public boolean prewarmCrythstRegions = true;
+
+    public static BoostConfig get() {
+        return instance;
+    }
+
+    public static BoostConfig reload() {
+        instance = load();
+        return instance;
+    }
+
+    public BoostConfig save() {
+        Path path = path();
+        try {
+            Files.createDirectories(path.getParent());
+            try (Writer writer = Files.newBufferedWriter(path)) {
+                GSON.toJson(this, writer);
+            }
+        } catch (IOException e) {
+            CrythstBoost.LOGGER.error("Could not save Crythst Boost config to {}", path, e);
+        }
+        return this;
+    }
+
+    private static BoostConfig load() {
+        Path path = path();
+        if (!Files.isRegularFile(path)) {
+            BoostConfig defaults = new BoostConfig();
+            defaults.save();
+            return defaults;
+        }
+        try (Reader reader = Files.newBufferedReader(path)) {
+            BoostConfig loaded = GSON.fromJson(reader, BoostConfig.class);
+            return loaded == null ? new BoostConfig() : loaded;
+        } catch (Exception e) {
+            CrythstBoost.LOGGER.error("Could not read Crythst Boost config from {}; using defaults", path, e);
+            return new BoostConfig();
+        }
+    }
+
+    private static Path path() {
+        return FabricLoader.getInstance().getConfigDir().resolve("crythst-boost.json");
+    }
+
+    public boolean isUsable() {
+        return enabled && nativeEngine;
+    }
+
+    public boolean skipAirUpdates() {
+        return skipAirUpdates;
+    }
+
+    public int maxChainedUpdatesOverride() {
+        return maxChainedUpdatesOverride;
+    }
+}

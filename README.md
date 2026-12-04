@@ -1,0 +1,215 @@
+# Crythst Boost
+
+**Crythst Boost** 是面向 **Minecraft / Fabric 26.3** 的服务端性能模组：把**方块更新的调度层**用 Rust 原生实现，同时保留原版方块行为回调。
+
+- 模组 ID：`crythst_boost`
+- 包名：`io.mikaple.crythst.boost`
+- 运行环境：Java 25、Fabric Loader 0.19.5+、Fabric API 0.161.0+26.3
+- 平台：Windows / macOS / Linux（x86_64、arm64）、Android（arm64-v8a、armeabi-v7a、x86、x86_64）
+- 许可证：MIT
+
+> 目标不是重写所有方块逻辑，而是把**邻居更新/形状更新的队列、顺序、层叠和空气快速路径**搬到 native。原版（以及模组注册的）方块 `neighborChanged` / `updateShape` 仍然在 Java 中执行，因此行为与模组兼容。
+>
+> 默认开启的 `skipAirUpdates` 只跳过**可证明无副作用**的空气更新：`AirBlock` 没有覆写 `neighborChanged` / `updateShape`，`updateOrDestroy` 在状态相同时也直接返回。它不会改变更新顺序、不会消耗 `level.getRandom()`。
+
+## 它做了什么
+
+原版 `CollectingNeighborUpdater` 在每次方块变化时维护一个“栈 + 当前层新增列表”：
+
+1. 方块更新入栈；
+2. 逐个执行邻居回调；
+3. 回调中产生的新更新进入当前层，当前层清空后才继续下层；
+4. 有链式更新上限。
+
+Crythst Boost 把这套调度搬进 Rust：
+
+- Rust 维护与 `CollectingNeighborUpdater` 完全相同的栈/层语义；
+- Java 只负责把 4 种入口（`shapeUpdate`、`neighborChanged` 两种重载、`updateNeighborsAtExceptFromFacing`）写成 96 字节的定长 record；
+- Rust 返回“下一条要执行的 record”，Java 调用 `NeighborUpdater.executeUpdate` / `executeShapeUpdate`；
+- 每个 section 的“是否空气”位图按需镜像到 Rust；空气位置直接跳过，不进入 Java；
+- 所有记录通过一个 direct `ByteBuffer` 传递，避免逐条 JNI 对象分配。
+
+因此：
+
+- **更新顺序、层叠、方向顺序、链式上限**与 vanilla 一致；
+- **随机数顺序**与 vanilla 一致，包括 `MultiNeighborUpdate` 的延迟 `Orientation` 初始化；
+- **mod 方块行为**仍然走 Java，不需要为每个 mod 写 native 适配；
+- 大量红石/流体场景中，空气邻居更新不再产生 Java 调用。
+
+## 不做什么（v0.1）
+
+以下子系统仍由 vanilla 负责，以保证微时序完全一致：
+
+- 计划刻 `LevelTicks`（方块/流体 scheduled ticks）；
+- 方块实体 tick；
+- 随机刻；
+- 方块行为本身的 native 重写（红石线、比较器、活塞等仍调用 Java）。
+
+这些是后续路线图，不以“半原生”实现换取行为差异。
+
+## 构建
+
+### 只构建当前平台
+
+需要 Rust stable（本项目验证于 1.95）和 JDK 25：
+
+```sh
+./gradlew build
+```
+
+Gradle 会：
+
+1. `cargo build --release -p crythst-boost-jni`；
+2. 把 `libcrythst_boost.so` / `.dll` / `.dylib` 放到 `build/generated/native-resources/native/<os>/<arch>/`；
+3. 打包进 mod jar。
+
+产物：`build/libs/crythst-boost-26.3-0.1.0.jar`。
+
+如果只想编译 Java 侧（例如 CI 已经提供 `native/prebuilt`）：
+
+```sh
+./gradlew build -PskipRust=true
+```
+
+### 交叉编译 / 全平台
+
+`native/build-targets.sh` 把产物复制到 `native/prebuilt/<os>/<arch>/`，Gradle 会自动收集：
+
+```sh
+cd native
+./build-targets.sh --all
+```
+
+或指定 target：
+
+```sh
+./build-targets.sh x86_64-unknown-linux-gnu aarch64-linux-android
+```
+
+环境要求：
+
+| 目标 | 要求 |
+| --- | --- |
+| Linux x86_64 / arm64 | `cross`（Docker）或本机工具链 |
+| Windows x86_64 | Windows 原生，或 Linux 上的 `cross` |
+| macOS x86_64 / arm64 | 必须在 macOS runner 上构建（Apple SDK） |
+| Android | `ANDROID_NDK_HOME` 或 `ANDROID_HOME/ndk/<version>`，NDK r27+ |
+
+GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/Android 目标并打包最终 jar。
+
+## 配置
+
+首次启动生成 `config/crythst-boost.json`：
+
+```json
+{
+  "enabled": true,
+  "nativeEngine": true,
+  "skipAirUpdates": true,
+  "maxChainedUpdatesOverride": -1,
+  "logEngineErrors": true,
+  "debugStats": false,
+  "prewarmCrythstRegions": true
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `enabled` | 总开关；关闭后所有维度保持 vanilla 更新器 |
+| `nativeEngine` | 是否使用 Rust 引擎；用于 A/B |
+| `skipAirUpdates` | 跳过可证明无副作用的空气更新（默认开） |
+| `maxChainedUpdatesOverride` | `-1` 使用 Minecraft 传入的链式上限；不建议改 |
+| `logEngineErrors` | native 失败时是否打印堆栈 |
+| `debugStats` | `/crythstboost status` 显示更多计数 |
+| `prewarmCrythstRegions` | Crythst 区域激活时预热 section 空气镜像 |
+
+## 命令
+
+需要管理员权限（`LEVEL_GAMEMASTERS`）：
+
+```text
+/crythstboost status               # 配置、native 加载状态、每个维度引擎状态
+/crythstboost stats                # 聚合计数
+/crythstboost selftest             # 同一红石电路分别用 native / vanilla 构建并逐格比较
+/crythstboost reload               # 重新读取配置并重装所有 level 引擎
+/crythstboost on|off               # 运行时开关
+```
+
+`stats` 里的关键字段：
+
+- `pushes`：进入 native 的更新记录数；
+- `executed`：返回给 Java 的可执行记录数；
+- `airSkipped`：Rust 直接判定为空气并跳过的更新数（不产生 Java 调用）；
+- `limitSkipped`：被链式上限丢弃的更新数；
+- `maxDepth`：调度栈最大深度；
+- `sections`：已镜像的 16³ section 数；
+- `unknownSections`：镜像未知、因此保守交给 Java 的空气判断次数。
+
+## 正确性
+
+详细论证见 [docs/PARITY.md](docs/PARITY.md)。要点：
+
+1. **顺序**：Rust 复刻 `CollectingNeighborUpdater` 的 `stack` / `addedThisLayer` / `count` 语义，随机调度对拍测试覆盖 300 组随机序列。
+2. **随机数**：`MultiNeighborUpdate` 的 `ExperimentalRedstoneUtils.initialOrientation` 只在 vanilla 会调用的同一逻辑点调用一次；Rust 用 `EXEC_MULTI_INIT` 请求 Java 初始化，然后继续同一方向。
+3. **空气跳过**：只跳过 `state.isAir()` 的位置；`AirBlock` 没有覆写 `neighborChanged` / `updateShape`，`Block.updateOrDestroy` 在同状态时无操作。
+4. **未知 section**：不猜，直接执行 Java，保证 chunk 未加载/未镜像时不会漏更新。
+5. **链式上限**：与 vanilla 使用同一个 `maxChainedNeighborUpdates`。
+6. **Debug listener**：普通更新按 vanilla 位置通知；`MultiNeighborUpdate` 在第一次方向执行前通知全部 6 个位置。全空气且无任何输出的极端情况只影响调试广播，不影响方块状态。
+
+`/crythstboost selftest` 会在服务端跑一个确定性红石线电路，分别用 native 和 vanilla 构建并逐格比较。
+
+## Crythst 区域 tick 耦合
+
+Crythst 正在实现 `WorldRegion` / 区域 tick。Crythst Boost 暴露了：
+
+- `io.mikaple.crythst.boost.api.CrythstBoostApi.ensureRegion(...)`：预热某个区域的 section 空气镜像；
+- `io.mikaple.crythst.boost.api.CrythstRegionCompat.prewarm(ServerLevel, WorldRegion)`：通过反射读取 `WorldRegion`，不新增编译依赖；
+- `CrythstBoostApi.engine(ServerLevel)`：取得该维度的 native 引擎。
+
+区域 tick 服务在激活 region 时调用 `ensureRegion` / `prewarm` 即可；邻居更新本身已经由 level 上的 native updater 接管，不需要额外接线。详见 [docs/COUPLING-CRYTHST.md](docs/COUPLING-CRYTHST.md)。
+
+## 架构
+
+```text
+Java server thread
+  ServerLevel.neighborUpdater
+    = NativeCollectingNeighborUpdater
+        | submit 96-byte record
+        v
+  direct ByteBuffer (input)
+        |
+        | JNI step(input, count, output)
+        v
+  Rust Engine
+    - vanilla stack / addedThisLayer / count
+    - section air bitmaps
+    - Multi orientation request
+        |
+        | one executable record
+        v
+  NativeEngine.execute()
+    - NeighborUpdater.executeUpdate / executeShapeUpdate
+    - Multi lazy orientation init
+```
+
+更多细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 目录
+
+```text
+src/main/java/io/mikaple/crythst/boost/
+  nativebridge/     JNI 桥、记录布局、section 镜像、引擎封装
+  mixin/            Level/ServerLevel/LevelChunk 注入
+  api/              公开 API 与 Crythst 反射耦合
+  BoostServer.java  每维度引擎生命周期
+  ParitySelfTest    native/vanilla 确定性对拍
+native/
+  crates/boost-core 纯 Rust 调度引擎与测试
+  crates/boost-jni  JNI 边界
+  build-targets.sh  交叉编译与 prebuilt 收集
+docs/               架构、正确性、Crythst 耦合
+```
+
+## 许可
+
+MIT。Minecraft 归 Mojang / Microsoft；Fabric 归其贡献者（Apache-2.0）。本项目不包含 Minecraft 或 Fabric 源码。
