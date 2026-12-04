@@ -60,6 +60,12 @@ public final class BoostConfig {
      */
     public boolean nativeWireSourceOrder = false;
     /**
+     * Skip duplicate redstone-wire target recomputations when no block write
+     * happened since the previous computation. Identical state write/order/
+     * notification behaviour; only provable no-op recomputations are skipped.
+     */
+    public boolean cacheWireUpdates = false;
+    /**
      * Experimental: solve a bounded wire component in Rust and batch-apply
      * power changes. Final states are intended to match vanilla, but the
      * interleaved callback micro-timing is not preserved. Off by default.

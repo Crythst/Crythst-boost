@@ -132,7 +132,16 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 - **当前默认行为**：`nativeWireSourceOrder=false`；Rust 顺序实现只作为精确性对照/后续基础，因为实测 JNI + 数组开销略大于 Java `HashSet`。
 - **未启用**：固定点求解器没有替换默认 evaluator 的逐导线传播；它的最终状态与测试一致，但不声称复刻 42 次 NC 回调的 micro-timing。要启用必须做逐回调序列对拍。
 
-## 9. 实验：native 导线网络求解
+## 9. 实验：导线更新 epoch 缓存
+
+`cacheWireUpdates` 在 `DefaultRedstoneWireEvaluator` 外再包一层：每次方块写入递增 level epoch；若同一导线再次收到更新时 epoch 未变，说明自上次计算以来没有任何方块状态变化，目标功率必然相同，直接跳过。
+
+- 语义上只跳过“无写入间隔内的重复计算”，状态写入/7 源顺序/邻居通知与原版一致；
+- 实测 31×31 红石线 200 tick：开启 47.17 ms/toggle，关闭 47.23 ms/toggle，基本无收益；
+- 原因是导线功率变化本身就会写方块并递增 epoch，密集网络里很难命中；
+- 默认关闭。
+
+## 10. 实验：native 导线网络求解
 
 `nativeWireNetwork=true` 时，`NativeWireNetworkEvaluator`：
 
@@ -145,7 +154,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 **限制**：批量应用改变了 vanilla 逐导线交错更新的 micro-timing；因此默认关闭，不能宣称与 vanilla 逐回调一致。默认 evaluator 仍是原版；要默认开启必须先做逐回调序列对拍。
 
-## 10. 可选计划刻 next-index
+## 11. 可选计划刻 next-index
 
 `nativeScheduledTicks` 只替换 `LevelTicks.sortContainersToTick` 的候选集合扫描，不替换：
 
@@ -165,7 +174,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 默认关闭；在计划刻对拍套件完成前不要默认开启。
 
-## 11. 端到端自测
+## 12. 端到端自测
 
 `/crythstboost selftest`：
 
@@ -179,7 +188,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 这不是完整的 tick-by-tick trace，但能在真实服务端上捕获绝大多数集成回归。
 
-## 12. 已知非玩法差异
+## 13. 已知非玩法差异
 
 1. 上述 debug listener 的全空气 Multi 极端情况；
 2. 达到链式上限时没有打印同样的 error 日志；

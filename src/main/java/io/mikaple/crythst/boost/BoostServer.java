@@ -107,6 +107,7 @@ public final class BoostServer {
 
     /** Called after an accepted {@code LevelChunk.setBlockState}. */
     public static void onBlockChanged(ServerLevel level, BlockPos pos, BlockState state) {
+        io.mikaple.crythst.boost.optimization.WireUpdateCache.onBlockChanged(level);
         NativeEngine engine = ENGINES.get(level);
         if (engine != null) {
             engine.setBlockChanged(pos, state);
@@ -114,6 +115,7 @@ public final class BoostServer {
     }
 
     public static void onChunkUnload(ServerLevel level, LevelChunk chunk) {
+        io.mikaple.crythst.boost.optimization.WireUpdateCache.onChunkUnload(level);
         NativeEngine engine = ENGINES.get(level);
         if (engine != null) {
             engine.onChunkUnload(chunk);
@@ -187,5 +189,6 @@ public final class BoostServer {
         }
         ENGINES.clear();
         NativeTickRegistry.shutdown();
+        io.mikaple.crythst.boost.optimization.WireUpdateCache.shutdown();
     }
 }
