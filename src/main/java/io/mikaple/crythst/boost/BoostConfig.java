@@ -44,7 +44,7 @@ public final class BoostConfig {
      * global mixins injected into {@code BlockBehaviour} cannot be detected by
      * reflection, so disable this if such a mod is installed.
      */
-    public boolean skipNoopBlockUpdates = true;
+    public boolean skipNoopBlockUpdates = false;
     /**
      * Optional override for the vanilla chained-update limit. {@code -1} uses
      * the value Minecraft passed to the level constructor (recommended).
