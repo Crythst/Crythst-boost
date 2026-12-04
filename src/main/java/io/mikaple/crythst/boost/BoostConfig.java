@@ -39,6 +39,13 @@ public final class BoostConfig {
      */
     public boolean skipAirUpdates = true;
     /**
+     * Skip updates whose target block's Java {@code neighborChanged} /
+     * {@code updateShape} is the default no-op. Vanilla behaviour is unchanged;
+     * global mixins injected into {@code BlockBehaviour} cannot be detected by
+     * reflection, so disable this if such a mod is installed.
+     */
+    public boolean skipNoopBlockUpdates = true;
+    /**
      * Optional override for the vanilla chained-update limit. {@code -1} uses
      * the value Minecraft passed to the level constructor (recommended).
      */
@@ -47,6 +54,7 @@ public final class BoostConfig {
     public boolean logEngineErrors = true;
     /** Extra per-level counters in `/crythstboost status`. */
     public boolean debugStats = false;
+
     /**
      * Pre-warm the native section mirror when a Crythst world region becomes
      * active. This is inert when Crythst is not installed.
@@ -101,6 +109,10 @@ public final class BoostConfig {
 
     public boolean skipAirUpdates() {
         return skipAirUpdates;
+    }
+
+    public boolean skipNoopBlockUpdates() {
+        return skipNoopBlockUpdates;
     }
 
     public int maxChainedUpdatesOverride() {

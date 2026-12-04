@@ -42,14 +42,16 @@ public final class NativeEngine {
     private boolean failed;
     private boolean destroyed;
     private boolean skipAir;
+    private final boolean skipNoop;
     private Consumer<BlockPos> debugListener;
 
     public NativeEngine(ServerLevel level, int maxChained, BoostConfig config) {
         this.level = level;
         this.maxChained = maxChained;
         this.skipAir = config.skipAirUpdates();
+        this.skipNoop = config.skipNoopBlockUpdates();
         boolean experiments = level.enabledFeatures().contains(FeatureFlags.REDSTONE_EXPERIMENTS);
-        this.handle = NativeBridge.createEngine(maxChained, skipAir, experiments);
+        this.handle = NativeBridge.createEngine(maxChained, skipAir, skipNoop, experiments);
         if (this.handle == 0) {
             throw new IllegalStateException("native createEngine returned a null handle");
         }
@@ -57,6 +59,13 @@ public final class NativeEngine {
         this.output = ByteBuffer.allocateDirect(UpdateRecord.BYTES).order(ByteOrder.nativeOrder());
         this.statsBuffer = ByteBuffer.allocateDirect(NativeStats.BYTES).order(ByteOrder.nativeOrder());
         this.sections = new SectionMirror(level, handle);
+        if (skipNoop) {
+            int result = NativeBridge.setStateFlags(handle, BlockStateFlags.build());
+            if (result != 0) {
+                CrythstBoost.LOGGER.warn("Could not install block-state no-op flags; "
+                        + "all neighbour/shape updates will execute");
+            }
+        }
     }
 
     public ServerLevel level() {
@@ -83,11 +92,11 @@ public final class NativeEngine {
         this.debugListener = listener;
     }
 
-    public void setBlockChanged(BlockPos pos, boolean air) {
+    public void setBlockChanged(BlockPos pos, BlockState state) {
         if (failed || destroyed) {
             return;
         }
-        sections.onBlockChanged(pos, air);
+        sections.onBlockChanged(pos, state);
     }
 
     public void onChunkUnload(net.minecraft.world.level.chunk.LevelChunk chunk) {
@@ -123,17 +132,17 @@ public final class NativeEngine {
     public void setSkipAir(boolean value) {
         this.skipAir = value;
         if (!failed && !destroyed) {
-            NativeBridge.setConfig(handle, value, maxChained);
+            NativeBridge.setConfig(handle, value, skipNoop, maxChained);
         }
     }
 
     public NativeStats stats() {
         if (failed || destroyed) {
-            return new NativeStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            return new NativeStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         }
         int result = NativeBridge.getStats(handle, statsBuffer);
         if (result != 0) {
-            return new NativeStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            return new NativeStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         }
         return NativeStats.read(statsBuffer);
     }
@@ -332,6 +341,7 @@ public final class NativeEngine {
                         (int) record.getLong(UpdateRecord.offset(UpdateRecord.DIRECTION)));
                 Orientation base = orientationFromIndex(
                         (int) record.getLong(UpdateRecord.offset(UpdateRecord.ORIENTATION)));
+                int stateId = (int) record.getLong(UpdateRecord.offset(UpdateRecord.STATE_ID));
                 int skipIndex = (int) record.getLong(UpdateRecord.offset(UpdateRecord.UPDATE_LIMIT));
                 Direction skip = skipIndex < 0 ? null : directionFromIndex(skipIndex);
                 boolean first = record.getLong(UpdateRecord.offset(UpdateRecord.UPDATE_FLAGS)) != 0;
@@ -339,7 +349,7 @@ public final class NativeEngine {
                 if (first) {
                     notifyDebugMulti(sourcePos, skip);
                 }
-                BlockState state = level.getBlockState(pos);
+                BlockState state = stateId == -1 ? level.getBlockState(pos) : Block.stateById(stateId);
                 Orientation orientation = null;
                 if (level.enabledFeatures().contains(FeatureFlags.REDSTONE_EXPERIMENTS) && base != null) {
                     orientation = base.withFront(direction);

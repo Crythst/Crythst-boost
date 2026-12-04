@@ -20,6 +20,18 @@ struct SectionKey {
     z: i32,
 }
 
+#[derive(Clone, Debug)]
+struct SectionData {
+    mask: SectionMask,
+    /// Global `Block.getId(state)` for every position. Empty until Java
+    /// supplies the section snapshot.
+    states: Vec<u32>,
+}
+
+pub const FLAG_AIR: u8 = 1;
+pub const FLAG_NEIGHBOR_NOOP: u8 = 2;
+pub const FLAG_SHAPE_NOOP: u8 = 4;
+
 impl SectionKey {
     #[inline]
     fn from_pos(packed: i64) -> Self {
@@ -143,6 +155,9 @@ pub enum Exec {
         orientation: i32,
         skip_direction: i32,
         direction: u8,
+        /// Mirrored state at the neighbour, or `None` when the section is
+        /// unknown and Java must look it up.
+        state_id: Option<u32>,
         /// True when Java should report the update's six positions to the
         /// vanilla debug listener before executing this direction.
         first: bool,
@@ -212,11 +227,13 @@ impl Exec {
                 orientation,
                 skip_direction,
                 direction,
+                state_id,
                 first,
             } => RawRecord {
                 kind: EXEC_MULTI_DIR,
                 pos: neighbor_pos,
                 aux_pos: source_pos,
+                state_id: state_id.unwrap_or(u32::MAX) as u64,
                 block_id: block_id as u64,
                 orientation: orientation as i64,
                 direction: direction as i64,
@@ -262,27 +279,37 @@ enum Air {
 pub struct Engine {
     max_chained: i32,
     skip_air: bool,
+    skip_noop: bool,
     /// Whether `FeatureFlags.REDSTONE_EXPERIMENTS` is on for this level.
     redstone_experiments: bool,
     active: bool,
     count: i32,
     stack: Vec<Pending>,
     added: Vec<Pending>,
-    sections: HashMap<SectionKey, SectionMask>,
+    sections: HashMap<SectionKey, SectionData>,
+    /// Indexed by global block-state id. Zero means "unknown, execute".
+    state_flags: Vec<u8>,
     stats: Stats,
 }
 
 impl Engine {
-    pub fn new(max_chained: i32, skip_air: bool, redstone_experiments: bool) -> Self {
+    pub fn new(
+        max_chained: i32,
+        skip_air: bool,
+        skip_noop: bool,
+        redstone_experiments: bool,
+    ) -> Self {
         Self {
             max_chained,
             skip_air,
+            skip_noop,
             redstone_experiments,
             active: false,
             count: 0,
             stack: Vec::with_capacity(64),
             added: Vec::with_capacity(64),
             sections: HashMap::new(),
+            state_flags: Vec::new(),
             stats: Stats::default(),
         }
     }
@@ -301,6 +328,14 @@ impl Engine {
         self.skip_air = skip_air;
     }
 
+    pub fn set_skip_noop(&mut self, skip_noop: bool) {
+        self.skip_noop = skip_noop;
+    }
+
+    pub fn set_state_flags(&mut self, flags: Vec<u8>) {
+        self.state_flags = flags;
+    }
+
     pub fn set_max_chained(&mut self, max_chained: i32) {
         self.max_chained = max_chained;
     }
@@ -310,14 +345,45 @@ impl Engine {
     // ------------------------------------------------------------------
 
     pub fn set_section_mask(&mut self, sx: i32, sy: i32, sz: i32, mask: SectionMask) {
-        self.sections.insert(
-            SectionKey {
-                x: sx,
-                y: sy,
-                z: sz,
-            },
-            mask,
-        );
+        let key = SectionKey {
+            x: sx,
+            y: sy,
+            z: sz,
+        };
+        if let Some(data) = self.sections.get_mut(&key) {
+            data.mask = mask;
+        } else {
+            self.sections.insert(
+                key,
+                SectionData {
+                    mask,
+                    states: Vec::new(),
+                },
+            );
+        }
+        self.stats.sections = self.sections.len() as u64;
+    }
+
+    pub fn set_section_states(&mut self, sx: i32, sy: i32, sz: i32, states: Vec<u32>) {
+        if states.len() != 4096 {
+            return;
+        }
+        let key = SectionKey {
+            x: sx,
+            y: sy,
+            z: sz,
+        };
+        if let Some(data) = self.sections.get_mut(&key) {
+            data.states = states;
+        } else {
+            self.sections.insert(
+                key,
+                SectionData {
+                    mask: SectionMask::default(),
+                    states,
+                },
+            );
+        }
         self.stats.sections = self.sections.len() as u64;
     }
 
@@ -343,14 +409,47 @@ impl Engine {
         self.stats.sections = 0;
     }
 
-    /// Updates the occupancy bit for one position. Unknown sections are
-    /// ignored: they will be filled with the live section state when first
-    /// needed.
-    pub fn set_block(&mut self, pos: i64, air: bool) {
+    /// Updates the occupancy bit and mirrored state id for one position.
+    /// Unknown sections are ignored: they will be filled with the live section
+    /// state when first needed.
+    pub fn set_block(&mut self, pos: i64, state_id: u32, air: bool) {
         let key = SectionKey::from_pos(pos);
-        if let Some(mask) = self.sections.get_mut(&key) {
-            mask.set_solid(local_index(pos), !air);
+        let index = local_index(pos);
+        if let Some(data) = self.sections.get_mut(&key) {
+            data.mask.set_solid(index, !air);
+            if data.states.len() == 4096 {
+                data.states[index] = state_id;
+            }
         }
+    }
+
+    #[inline]
+    fn state_at(&self, pos: i64) -> Option<u32> {
+        let key = SectionKey::from_pos(pos);
+        let data = self.sections.get(&key)?;
+        if data.states.len() != 4096 {
+            return None;
+        }
+        Some(data.states[local_index(pos)])
+    }
+
+    #[inline]
+    fn flags(&self, state_id: u32) -> u8 {
+        self.state_flags
+            .get(state_id as usize)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[inline]
+    fn noop_neighbor(&self, state_id: u32) -> bool {
+        self.skip_noop
+            && (self.flags(state_id) & (FLAG_AIR | FLAG_NEIGHBOR_NOOP)) != 0
+    }
+
+    #[inline]
+    fn noop_shape(&self, state_id: u32) -> bool {
+        self.skip_noop && (self.flags(state_id) & (FLAG_AIR | FLAG_SHAPE_NOOP)) != 0
     }
 
     // ------------------------------------------------------------------
@@ -494,6 +593,14 @@ impl Engine {
                         Air::Unknown => self.stats.unknown_sections += 1,
                         Air::Solid => {}
                     }
+                    if self.skip_noop {
+                        if let Some(state_id) = self.state_at(pos) {
+                            if self.noop_neighbor(state_id) {
+                                self.stats.skipped_noop += 1;
+                                continue;
+                            }
+                        }
+                    }
                     self.stats.executed += 1;
                     return StepResult::Exec(Exec::SimpleLookup {
                         pos,
@@ -512,6 +619,10 @@ impl Engine {
                     self.stack.pop();
                     if state_air {
                         self.stats.skipped_air += 1;
+                        continue;
+                    }
+                    if self.skip_noop && (self.flags(state_id) & FLAG_NEIGHBOR_NOOP) != 0 {
+                        self.stats.skipped_noop += 1;
                         continue;
                     }
                     self.stats.executed += 1;
@@ -540,6 +651,12 @@ impl Engine {
                         }
                         Air::Unknown => self.stats.unknown_sections += 1,
                         Air::Solid => {}
+                    }
+                    if let Some(state_id) = self.state_at(pos) {
+                        if self.noop_shape(state_id) {
+                            self.stats.skipped_noop += 1;
+                            continue;
+                        }
                     }
                     if let Pending::Shape {
                         direction,
@@ -616,6 +733,11 @@ impl Engine {
                         unreachable!()
                     };
                     let neighbor_pos = relative(pos, dir);
+                    let state_id = if self.skip_noop {
+                        self.state_at(neighbor_pos)
+                    } else {
+                        None
+                    };
                     match self.air_at(neighbor_pos) {
                         Air::Air => {
                             // Vanilla would call `executeUpdate` on an air
@@ -626,6 +748,12 @@ impl Engine {
                         Air::Unknown => self.stats.unknown_sections += 1,
                         Air::Solid => {}
                     }
+                    if let Some(id) = state_id {
+                        if self.noop_neighbor(id) {
+                            self.stats.skipped_noop += 1;
+                            continue;
+                        }
+                    }
                     self.stats.executed += 1;
                     return StepResult::Exec(Exec::MultiDir {
                         source_pos: pos,
@@ -634,6 +762,10 @@ impl Engine {
                         orientation,
                         skip_direction: skip,
                         direction: dir.index(),
+                        // Keep the authoritative Java lookup for the actual
+                        // callback. The mirror is only used for the no-op
+                        // decision above.
+                        state_id: None,
                         first,
                     });
                 }
@@ -682,8 +814,8 @@ impl Engine {
         }
         let key = SectionKey::from_pos(pos);
         match self.sections.get(&key) {
-            Some(mask) => {
-                if mask.is_air(local_index(pos)) {
+            Some(data) => {
+                if data.mask.is_air(local_index(pos)) {
                     Air::Air
                 } else {
                     Air::Solid
@@ -714,7 +846,7 @@ mod tests {
 
     #[test]
     fn simple_update_runs_once() {
-        let mut engine = Engine::new(-1, true, false);
+        let mut engine = Engine::new(-1, true, false, false);
         let pos = pack(1, 2, 3);
         solid_section(&mut engine, pos);
         assert!(engine.push_record(record(KIND_SIMPLE, pos)));
@@ -734,7 +866,7 @@ mod tests {
 
     #[test]
     fn air_update_is_skipped_without_java() {
-        let mut engine = Engine::new(-1, true, false);
+        let mut engine = Engine::new(-1, true, false, false);
         let pos = pack(1, 2, 3);
         // Section is mirrored but all bits are zero (empty section).
         let key = SectionKey::from_pos(pos);
@@ -752,7 +884,7 @@ mod tests {
 
     #[test]
     fn unknown_section_is_executed_conservatively() {
-        let mut engine = Engine::new(-1, true, false);
+        let mut engine = Engine::new(-1, true, false, false);
         let pos = pack(1, 2, 3);
         engine.push_record(record(KIND_SIMPLE, pos));
         assert!(matches!(engine.step(), StepResult::Exec(_)));
@@ -761,7 +893,7 @@ mod tests {
 
     #[test]
     fn full_update_with_air_state_is_skipped() {
-        let mut engine = Engine::new(-1, true, false);
+        let mut engine = Engine::new(-1, true, false, false);
         let pos = pack(4, 5, 6);
         engine.push_record(RawRecord {
             kind: KIND_FULL,
@@ -775,7 +907,7 @@ mod tests {
 
     #[test]
     fn multi_orientation_is_lazily_requested_when_experiments_are_on() {
-        let mut engine = Engine::new(-1, true, true);
+        let mut engine = Engine::new(-1, true, false, true);
         let pos = pack(10, 20, 30);
         solid_section(&mut engine, pos);
         engine.push_record(RawRecord {
@@ -820,7 +952,7 @@ mod tests {
 
     #[test]
     fn multi_orientation_is_not_requested_when_experiments_are_off() {
-        let mut engine = Engine::new(-1, true, false);
+        let mut engine = Engine::new(-1, true, false, false);
         let pos = pack(10, 20, 30);
         solid_section(&mut engine, pos);
         engine.push_record(RawRecord {
@@ -839,7 +971,7 @@ mod tests {
 
     #[test]
     fn multi_orientation_is_requested_even_when_all_neighbours_are_air() {
-        let mut engine = Engine::new(-1, true, true);
+        let mut engine = Engine::new(-1, true, false, true);
         // Keep all six neighbours inside the mirrored section.
         let pos = pack(8, 8, 8);
         let key = SectionKey::from_pos(pos);
@@ -870,7 +1002,7 @@ mod tests {
 
     #[test]
     fn multi_update_walks_vanilla_order() {
-        let mut engine = Engine::new(-1, true, false);
+        let mut engine = Engine::new(-1, true, false, false);
         let pos = pack(10, 20, 30);
         solid_section(&mut engine, pos);
         engine.push_record(RawRecord {
@@ -894,7 +1026,7 @@ mod tests {
 
     #[test]
     fn multi_update_skips_excluded_direction() {
-        let mut engine = Engine::new(-1, true, false);
+        let mut engine = Engine::new(-1, true, false, false);
         let pos = pack(10, 20, 30);
         solid_section(&mut engine, pos);
         engine.push_record(RawRecord {
@@ -918,7 +1050,7 @@ mod tests {
 
     #[test]
     fn reentrant_update_is_processed_after_current_one() {
-        let mut engine = Engine::new(-1, true, false);
+        let mut engine = Engine::new(-1, true, false, false);
         let first = pack(1, 2, 3);
         let second = pack(4, 5, 6);
         solid_section(&mut engine, first);
@@ -948,7 +1080,7 @@ mod tests {
 
     #[test]
     fn chained_limit_drops_excess_updates() {
-        let mut engine = Engine::new(2, true, false);
+        let mut engine = Engine::new(2, true, false, false);
         let a = pack(1, 2, 3);
         let b = pack(4, 5, 6);
         let c = pack(7, 8, 9);
@@ -966,7 +1098,7 @@ mod tests {
 
     #[test]
     fn reset_clears_in_flight_state() {
-        let mut engine = Engine::new(-1, true, false);
+        let mut engine = Engine::new(-1, true, false, false);
         let pos = pack(1, 2, 3);
         solid_section(&mut engine, pos);
         engine.push_record(record(KIND_SIMPLE, pos));
@@ -978,7 +1110,7 @@ mod tests {
 
     #[test]
     fn section_block_updates_change_air_decision() {
-        let mut engine = Engine::new(-1, true, false);
+        let mut engine = Engine::new(-1, true, false, false);
         let pos = pack(0, 0, 0);
         let key = SectionKey::from_pos(pos);
         engine.set_section_mask(
@@ -990,7 +1122,7 @@ mod tests {
         engine.push_record(record(KIND_SIMPLE, pos));
         assert_eq!(engine.step(), StepResult::Idle);
 
-        engine.set_block(pos, false);
+        engine.set_block(pos, 0, false);
         engine.push_record(record(KIND_SIMPLE, pos));
         assert!(matches!(engine.step(), StepResult::Exec(_)));
     }
@@ -1149,7 +1281,7 @@ mod tests {
 
         for trial in 0..300u32 {
             let max = [-1, 0, 1, 2, 5, 10, 50][(next() as usize) % 7];
-            let mut engine = Engine::new(max, false, false);
+            let mut engine = Engine::new(max, false, false, false);
             let mut reference = RefModel::new(max);
 
             let initial = 1 + (next() as usize % 4);
@@ -1256,9 +1388,80 @@ mod tests {
         }
     }
 
+    fn stateful_section(engine: &mut Engine, pos: i64, state_id: u32) {
+        let key = SectionKey::from_pos(pos);
+        engine.set_section_mask(
+            key.x,
+            key.y,
+            key.z,
+            SectionMask::from_words([u64::MAX; 64]),
+        );
+        engine.set_section_states(key.x, key.y, key.z, vec![state_id; 4096]);
+    }
+
+    #[test]
+    fn noop_neighbor_flags_skip_simple_updates() {
+        let mut engine = Engine::new(-1, true, true, false);
+        let pos = pack(1, 2, 3);
+        stateful_section(&mut engine, pos, 1);
+        engine.set_state_flags(vec![0, FLAG_NEIGHBOR_NOOP]);
+        engine.push_record(record(KIND_SIMPLE, pos));
+        assert_eq!(engine.step(), StepResult::Idle);
+        assert_eq!(engine.stats().skipped_noop, 1);
+        assert_eq!(engine.stats().executed, 0);
+
+        engine.set_state_flags(vec![0, 0]);
+        engine.push_record(record(KIND_SIMPLE, pos));
+        assert!(matches!(engine.step(), StepResult::Exec(_)));
+        assert_eq!(engine.stats().executed, 1);
+    }
+
+    #[test]
+    fn noop_shape_and_full_flags_are_distinct() {
+        let mut engine = Engine::new(-1, true, true, false);
+        let pos = pack(1, 2, 3);
+        stateful_section(&mut engine, pos, 2);
+        engine.set_state_flags(vec![0, 0, FLAG_SHAPE_NOOP]);
+
+        engine.push_record(RawRecord {
+            kind: KIND_FULL,
+            pos,
+            state_id: 2,
+            state_air: 0,
+            ..RawRecord::default()
+        });
+        assert!(matches!(engine.step(), StepResult::Exec(Exec::Full { .. })));
+
+        engine.push_record(RawRecord {
+            kind: KIND_SHAPE,
+            pos,
+            direction: 0,
+            state_id: 2,
+            ..RawRecord::default()
+        });
+        assert_eq!(engine.step(), StepResult::Idle);
+        assert_eq!(engine.stats().skipped_noop, 1);
+    }
+
+    #[test]
+    fn noop_multi_direction_is_skipped() {
+        let mut engine = Engine::new(-1, true, true, false);
+        let pos = pack(8, 8, 8);
+        stateful_section(&mut engine, pos, 1);
+        engine.set_state_flags(vec![0, FLAG_NEIGHBOR_NOOP]);
+        engine.push_record(RawRecord {
+            kind: KIND_MULTI,
+            pos,
+            direction: -1,
+            ..RawRecord::default()
+        });
+        assert_eq!(engine.step(), StepResult::Idle);
+        assert_eq!(engine.stats().skipped_noop, 6);
+    }
+
     #[test]
     fn removed_section_becomes_unknown() {
-        let mut engine = Engine::new(-1, true, false);
+        let mut engine = Engine::new(-1, true, false, false);
         let pos = pack(0, 0, 0);
         solid_section(&mut engine, pos);
         assert!(engine.has_section(0, 0, 0));

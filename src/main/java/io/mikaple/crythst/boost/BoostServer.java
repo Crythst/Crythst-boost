@@ -11,6 +11,7 @@ import io.mikaple.crythst.boost.nativebridge.NativeTickRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.redstone.CollectingNeighborUpdater;
 
@@ -105,10 +106,10 @@ public final class BoostServer {
     }
 
     /** Called after an accepted {@code LevelChunk.setBlockState}. */
-    public static void onBlockChanged(ServerLevel level, BlockPos pos, boolean air) {
+    public static void onBlockChanged(ServerLevel level, BlockPos pos, BlockState state) {
         NativeEngine engine = ENGINES.get(level);
         if (engine != null) {
-            engine.setBlockChanged(pos, air);
+            engine.setBlockChanged(pos, state);
         }
     }
 
@@ -141,7 +142,7 @@ public final class BoostServer {
     }
 
     public static NativeStats aggregateStats() {
-        NativeStats total = new NativeStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        NativeStats total = new NativeStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         for (NativeEngine engine : ENGINES.values()) {
             total = total.plus(engine.stats());
         }

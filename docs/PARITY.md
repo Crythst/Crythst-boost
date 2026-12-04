@@ -101,19 +101,31 @@ Rust 用 `EXEC_MULTI_INIT` 把“第一个方向 + 初始化请求”交给 Java
 
 未知 section 不做任何假设，交给 Java。
 
-## 5. 链式上限
+## 5. No-op 方块更新
+
+`skipNoopBlockUpdates` 只跳过满足以下条件的目标：
+
+- `state.isAir()`；或
+- 方块类及其父类没有覆写 `neighborChanged`（`neighborChanged` 是 `BlockBehaviour` 的空实现）；或
+- 方块类及其父类没有覆写 `updateShape`（默认返回原状态）。
+
+flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表。真正的方法调用仍然走 Java，镜像状态不会替代 `getBlockState`。如果反射误判（例如其他 mod 给 `BlockBehaviour` 注入了全局 mixin），可能跳过本应执行的逻辑；此时关闭 `skipNoopBlockUpdates`。
+
+测试：Rust 侧的 flags 逻辑、`/crythstboost selftest`，以及 31×31 红石线压力测试（开启后 `executed` 从约 813 万降到 585 万，`limitSkipped=0`）。
+
+## 6. 链式上限
 
 `maxChainedNeighborUpdates` 从 `CollectingNeighborUpdater` 的私有字段读取（accessor mixin），与 level 构造器传入值一致。`count` 的递增/丢弃/清零时机与 vanilla 相同。
 
 唯一差异：vanilla 在达到上限时用 `LOGGER.error` 打印第一个被跳过的位置；当前版本只累计 `limitSkipped` 计数，不打印同样的日志。这不影响方块状态或时序。
 
-## 6. Debug listener
+## 7. Debug listener
 
 - Simple/Full/Shape：Java 在执行前通知目标位置，与 vanilla 的 `forEachUpdatedPos` 一致。
 - Multi：第一个方向执行前通知 `UPDATE_ORDER` 中除 skip 外的 6 个位置，与 vanilla 一致。
 - 极端情况：一个 Multi 的所有邻居都是空气，Rust 在第一次方向之后直接跳过剩余方向；如果这是该 Multi 的第一次输出且 experiments 关闭，debug listener 可能没有被调用。vanilla 会调用一次。这只影响 F3 邻居更新调试广播，不影响方块状态、随机数或 tick 顺序。
 
-## 7. 可选计划刻 next-index
+## 8. 可选计划刻 next-index
 
 `nativeScheduledTicks` 只替换 `LevelTicks.sortContainersToTick` 的候选集合扫描，不替换：
 
@@ -133,7 +145,7 @@ Rust 用 `EXEC_MULTI_INIT` 把“第一个方向 + 初始化请求”交给 Java
 
 默认关闭；在计划刻对拍套件完成前不要默认开启。
 
-## 8. 端到端自测
+## 9. 端到端自测
 
 `/crythstboost selftest`：
 
@@ -147,7 +159,7 @@ Rust 用 `EXEC_MULTI_INIT` 把“第一个方向 + 初始化请求”交给 Java
 
 这不是完整的 tick-by-tick trace，但能在真实服务端上捕获绝大多数集成回归。
 
-## 9. 已知非玩法差异
+## 10. 已知非玩法差异
 
 1. 上述 debug listener 的全空气 Multi 极端情况；
 2. 达到链式上限时没有打印同样的 error 日志；

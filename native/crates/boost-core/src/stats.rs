@@ -25,7 +25,8 @@ pub struct Stats {
     pub last_batch: u64,
     /// Records ingested across all batches.
     pub total_batch: u64,
-    pub reserved0: u64,
+    /// Updates skipped because the target block's vanilla method is a no-op.
+    pub skipped_noop: u64,
     pub reserved1: u64,
     pub reserved2: u64,
     pub reserved3: u64,

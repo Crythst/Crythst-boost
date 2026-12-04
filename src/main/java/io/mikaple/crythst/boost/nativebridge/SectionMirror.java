@@ -6,6 +6,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.redstone.NeighborUpdater;
@@ -31,6 +33,7 @@ public final class SectionMirror {
     private final long handle;
     private final LongOpenHashSet known = new LongOpenHashSet();
     private final long[] scratch = new long[64];
+    private final int[] stateScratch = new int[4096];
     private boolean disabled;
 
     public SectionMirror(ServerLevel level, long handle) {
@@ -87,29 +90,39 @@ public final class SectionMirror {
         LevelChunkSection section = sections[sectionIndex];
 
         Arrays.fill(scratch, 0L);
+        Arrays.fill(stateScratch, 0);
         if (!section.hasOnlyAir() && section.maybeHas(state -> !state.isAir())) {
             for (int y = 0; y < 16; y++) {
                 for (int z = 0; z < 16; z++) {
                     for (int x = 0; x < 16; x++) {
-                        if (!section.getBlockState(x, y, z).isAir()) {
-                            int index = (y << 8) | (z << 4) | x;
+                        BlockState state = section.getBlockState(x, y, z);
+                        int index = (y << 8) | (z << 4) | x;
+                        stateScratch[index] = Block.getId(state);
+                        if (!state.isAir()) {
                             scratch[index >>> 6] |= 1L << (index & 63);
                         }
                     }
                 }
             }
+        } else {
+            // Air-only section: all state ids are the air state.
+            int airId = Block.getId(section.getBlockState(0, 0, 0));
+            Arrays.fill(stateScratch, airId);
         }
 
         int result = NativeBridge.setSectionMask(handle, sectionX, sectionY, sectionZ, scratch);
         if (result == 0) {
+            result = NativeBridge.setSectionStates(handle, sectionX, sectionY, sectionZ, stateScratch);
+        }
+        if (result == 0) {
             known.add(key);
         } else {
-            disable("setSectionMask returned " + result);
+            disable("setSectionMask/setSectionStates returned " + result);
         }
     }
 
-    /** Updates the bit for an accepted block write in a mirrored section. */
-    public void onBlockChanged(BlockPos pos, boolean air) {
+    /** Updates the bit and mirrored state id for an accepted block write. */
+    public void onBlockChanged(BlockPos pos, BlockState state) {
         if (disabled) {
             return;
         }
@@ -119,7 +132,7 @@ public final class SectionMirror {
         if (!known.contains(SectionPos.asLong(sectionX, sectionY, sectionZ))) {
             return;
         }
-        NativeBridge.setBlock(handle, pos.asLong(), air);
+        NativeBridge.setBlock(handle, pos.asLong(), Block.getId(state), state.isAir());
     }
 
     /** Drops every mirrored section of an unloading chunk. */

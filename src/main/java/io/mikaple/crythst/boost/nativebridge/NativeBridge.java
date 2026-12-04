@@ -17,11 +17,16 @@ public final class NativeBridge {
         return AVAILABLE;
     }
 
-    public static native long createEngine(int maxChained, boolean skipAir, boolean redstoneExperiments);
+    public static native long createEngine(int maxChained, boolean skipAir, boolean skipNoop,
+                                           boolean redstoneExperiments);
 
     public static native void destroyEngine(long handle);
 
     public static native int setSectionMask(long handle, int sectionX, int sectionY, int sectionZ, long[] mask);
+
+    public static native int setSectionStates(long handle, int sectionX, int sectionY, int sectionZ, int[] states);
+
+    public static native int setStateFlags(long handle, byte[] flags);
 
     public static native void removeSection(long handle, int sectionX, int sectionY, int sectionZ);
 
@@ -29,9 +34,9 @@ public final class NativeBridge {
 
     public static native boolean hasSection(long handle, int sectionX, int sectionY, int sectionZ);
 
-    public static native void setBlock(long handle, long packedPos, boolean air);
+    public static native void setBlock(long handle, long packedPos, int stateId, boolean air);
 
-    public static native void setConfig(long handle, boolean skipAir, int maxChained);
+    public static native void setConfig(long handle, boolean skipAir, boolean skipNoop, int maxChained);
 
     /**
      * Ingests {@code inputCount} records from {@code input} and writes at most

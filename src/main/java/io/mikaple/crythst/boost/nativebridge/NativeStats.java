@@ -14,7 +14,8 @@ public record NativeStats(
         long resets,
         long batches,
         long lastBatch,
-        long totalBatch
+        long totalBatch,
+        long skippedNoop
 ) {
     public static final int BYTES = 16 * 8;
 
@@ -30,7 +31,8 @@ public record NativeStats(
                 buffer.getLong(56),
                 buffer.getLong(64),
                 buffer.getLong(72),
-                buffer.getLong(80)
+                buffer.getLong(80),
+                buffer.getLong(88)
         );
     }
 
@@ -46,7 +48,8 @@ public record NativeStats(
                 resets + other.resets,
                 batches + other.batches,
                 Math.max(lastBatch, other.lastBatch),
-                totalBatch + other.totalBatch
+                totalBatch + other.totalBatch,
+                skippedNoop + other.skippedNoop
         );
     }
 }

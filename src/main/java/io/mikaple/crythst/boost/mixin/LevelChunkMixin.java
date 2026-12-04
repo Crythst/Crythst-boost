@@ -30,7 +30,7 @@ public abstract class LevelChunkMixin {
             // the same position. Read the final state instead of trusting the
             // argument captured before those callbacks ran.
             BlockState current = ((LevelChunk) (Object) this).getBlockState(pos);
-            BoostServer.onBlockChanged(serverLevel, pos, current.isAir());
+            BoostServer.onBlockChanged(serverLevel, pos, current);
         }
     }
 }

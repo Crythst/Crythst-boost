@@ -176,17 +176,31 @@ Rust 的协议：
 
 Rust 的 `count` 与 vanilla 相同：每次入队 +1，整轮 cascade 结束后归零。`maxChainedNeighborUpdates` 来自 level 构造器（通过 accessor mixin 读取），默认不覆盖。
 
-## 6. Section 空气镜像
+## 6. Section 镜像：空气位图 + 状态 ID
 
-`SectionMirror` 为每个 16³ section 维护 4096 bit（64 个 `long`）：
+`SectionMirror` 为每个 16³ section 维护：
 
-- 首次需要某 section 时，用 `ServerChunkCache.getChunkNow` 非加载式读取；
-- 如果 `hasOnlyAir()` 或 `maybeHas(!isAir)` 为 false，直接全 0；
-- 否则遍历 4096 格写入 bit；
-- `LevelChunk.setBlockState` RETURN hook 更新已镜像 section 的对应 bit；
-- chunk unload 时删除该 chunk 的所有 section。
+- 4096 bit 空气位图（64 个 `long`）；
+- 4096 个全局 `Block.getId(state)` 状态 ID。
 
-镜像只在 loaded chunk 上建立，因此不会为了优化而加载新区块。
+首次需要某 section 时：
+
+1. 用 `ServerChunkCache.getChunkNow` 非加载式读取；
+2. 如果 `hasOnlyAir()`/`maybeHas(!isAir)` 为 false，填空气 state id；
+3. 否则遍历 4096 格，同时写 bit 和 state id；
+4. 通过 JNI 把位图和 state id 交给 Rust。
+
+`LevelChunk.setBlockState` RETURN hook 读取**最终状态**，同时更新 bit 和 state id；chunk unload 时删除该 chunk 的所有 section。镜像只在 loaded chunk 上建立，因此不会为了优化而加载新区块。
+
+Java 另外构建一张按全局 state id 索引的 flags 表：
+
+- `AIR`：`state.isAir()`；
+- `NEIGHBOR_NOOP`：方块类及其父类都没有声明 `neighborChanged`（即使用 `BlockBehaviour` 的默认空实现）；
+- `SHAPE_NOOP`：没有声明 `updateShape`（默认返回原状态）。
+
+Rust 只把这些 flags 用于**跳过可证明无副作用的回调**；真正的 `getBlockState`/`neighborChanged`/`updateShape` 调用仍然由 Java 执行。`skipNoopBlockUpdates=false` 可以完全关闭这一层。
+
+> 注意：通过反射只能识别 Java 覆写，无法识别其他 mod 对 `BlockBehaviour` 注入的全局 mixin；装了这类 mixin 的服务器应关闭 `skipNoopBlockUpdates`。
 
 ## 7. 失败与回退
 

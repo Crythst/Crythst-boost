@@ -43,7 +43,7 @@ public final class CrythstBoostApi {
     public static NativeStats stats(ServerLevel level) {
         NativeEngine engine = engine(level);
         return engine == null
-                ? new NativeStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                ? new NativeStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
                 : engine.stats();
     }
 }

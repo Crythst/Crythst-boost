@@ -26,7 +26,8 @@ Crythst Boost 把这套调度搬进 Rust：
 - Rust 维护与 `CollectingNeighborUpdater` 完全相同的栈/层语义；
 - Java 只负责把 4 种入口（`shapeUpdate`、`neighborChanged` 两种重载、`updateNeighborsAtExceptFromFacing`）写成 96 字节的定长 record；
 - Rust 返回“下一条要执行的 record”，Java 调用 `NeighborUpdater.executeUpdate` / `executeShapeUpdate`；
-- 每个 section 的“是否空气”位图按需镜像到 Rust；空气位置直接跳过，不进入 Java；
+- 每个 section 的“是否空气”位图和方块 state id 按需镜像到 Rust；空气位置直接跳过，不进入 Java；
+- Java 用反射构建一份 state flags：`neighborChanged`/`updateShape` 为默认空实现的方块（石头、泥土、玻璃等）直接跳过，不进入 Java；
 - 所有记录通过一个 direct `ByteBuffer` 传递，避免逐条 JNI 对象分配。
 
 因此：
@@ -122,6 +123,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "nativeEngine": true,
   "nativeScheduledTicks": false,
   "skipAirUpdates": true,
+  "skipNoopBlockUpdates": true,
   "maxChainedUpdatesOverride": -1,
   "logEngineErrors": true,
   "debugStats": false,
@@ -135,6 +137,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `nativeEngine` | 是否使用 Rust 引擎；用于 A/B |
 | `nativeScheduledTicks` | 实验：用 native 最小堆替代 `LevelTicks` 的 O(chunks) 扫描（默认关） |
 | `skipAirUpdates` | 跳过可证明无副作用的空气更新（默认开） |
+| `skipNoopBlockUpdates` | 跳过 `neighborChanged`/`updateShape` 为默认空实现的方块更新（默认开；对全局 mixin 修改 `BlockBehaviour` 的服可关） |
 | `maxChainedUpdatesOverride` | `-1` 使用 Minecraft 传入的链式上限；不建议改 |
 | `logEngineErrors` | native 失败时是否打印堆栈 |
 | `debugStats` | `/crythstboost status` 显示更多计数 |
@@ -157,6 +160,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 - `pushes`：进入 native 的更新记录数；
 - `executed`：返回给 Java 的可执行记录数；
 - `airSkipped`：Rust 直接判定为空气并跳过的更新数（不产生 Java 调用）；
+- `noopSkipped`：目标方块的 `neighborChanged`/`updateShape` 是默认空实现而跳过的更新数；
 - `limitSkipped`：被链式上限丢弃的更新数；
 - `maxDepth`：调度栈最大深度；
 - `sections`：已镜像的 16³ section 数；

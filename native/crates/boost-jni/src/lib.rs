@@ -9,7 +9,7 @@ use std::ptr;
 use crythst_boost_core::{
     Engine, RawRecord, SectionMask, Stats, TickIndex, RECORD_BYTES, RECORD_FIELDS,
 };
-use jni::objects::{JByteBuffer, JClass, JLongArray};
+use jni::objects::{JByteArray, JByteBuffer, JClass, JIntArray, JLongArray};
 use jni::sys::{jboolean, jint, jlong, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 
@@ -43,12 +43,14 @@ pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_c
     _class: JClass,
     max_chained: jint,
     skip_air: jboolean,
+    skip_noop: jboolean,
     redstone_experiments: jboolean,
 ) -> jlong {
     match catch_unwind(AssertUnwindSafe(|| {
         Box::into_raw(Box::new(Engine::new(
             max_chained,
             skip_air != JNI_FALSE,
+            skip_noop != JNI_FALSE,
             redstone_experiments != JNI_FALSE,
         ))) as jlong
     })) {
@@ -156,11 +158,12 @@ pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_s
     _class: JClass,
     handle: jlong,
     packed_pos: jlong,
+    state_id: jint,
     air: jboolean,
 ) {
     let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
         if let Some(engine) = engine_mut(handle) {
-            engine.set_block(packed_pos, air != JNI_FALSE);
+            engine.set_block(packed_pos, state_id as u32, air != JNI_FALSE);
         }
     }));
 }
@@ -171,14 +174,74 @@ pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_s
     _class: JClass,
     handle: jlong,
     skip_air: jboolean,
+    skip_noop: jboolean,
     max_chained: jint,
 ) {
     let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
         if let Some(engine) = engine_mut(handle) {
             engine.set_skip_air(skip_air != JNI_FALSE);
+            engine.set_skip_noop(skip_noop != JNI_FALSE);
             engine.set_max_chained(max_chained);
         }
     }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_setStateFlags(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    flags: JByteArray,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+        let Some(engine) = engine_mut(handle) else {
+            return JNI_ERR;
+        };
+        let length = env.get_array_length(&flags).unwrap_or(0);
+        if length <= 0 {
+            return JNI_ERR;
+        }
+        let mut bytes = vec![0i8; length as usize];
+        if env.get_byte_array_region(&flags, 0, &mut bytes).is_err() {
+            return JNI_ERR;
+        }
+        engine.set_state_flags(bytes.into_iter().map(|value| value as u8).collect());
+        JNI_OK
+    }));
+    result.unwrap_or(JNI_ERR)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_setSectionStates(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    sx: jint,
+    sy: jint,
+    sz: jint,
+    states: JIntArray,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+        let Some(engine) = engine_mut(handle) else {
+            return JNI_ERR;
+        };
+        let length = env.get_array_length(&states).unwrap_or(0);
+        if length != 4096 {
+            return JNI_ERR;
+        }
+        let mut values = vec![0i32; 4096];
+        if env.get_int_array_region(&states, 0, &mut values).is_err() {
+            return JNI_ERR;
+        }
+        engine.set_section_states(
+            sx,
+            sy,
+            sz,
+            values.into_iter().map(|value| value as u32).collect(),
+        );
+        JNI_OK
+    }));
+    result.unwrap_or(JNI_ERR)
 }
 
 #[no_mangle]

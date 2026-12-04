@@ -27,12 +27,13 @@ class NativeStatsTest {
         assertEquals(8, stats.batches());
         assertEquals(9, stats.lastBatch());
         assertEquals(10, stats.totalBatch());
+        assertEquals(11, stats.skippedNoop());
     }
 
     @Test
     void plusAggregatesCountersAndTakesMaximumBatch() {
-        NativeStats a = new NativeStats(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
-        NativeStats b = new NativeStats(10, 20, 30, 40, 3, 60, 70, 80, 90, 5, 110);
+        NativeStats a = new NativeStats(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+        NativeStats b = new NativeStats(10, 20, 30, 40, 3, 60, 70, 80, 90, 5, 110, 120);
         NativeStats sum = a.plus(b);
         assertEquals(11, sum.pushes());
         assertEquals(22, sum.executed());
@@ -45,5 +46,6 @@ class NativeStatsTest {
         assertEquals(99, sum.batches());
         assertEquals(10, sum.lastBatch());
         assertEquals(121, sum.totalBatch());
+        assertEquals(132, sum.skippedNoop());
     }
 }

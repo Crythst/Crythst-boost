@@ -46,6 +46,7 @@ public final class CrythstBoostCommand {
         line(source, "config: enabled=" + config.enabled
                 + " native=" + config.nativeEngine
                 + " skipAir=" + config.skipAirUpdates
+                + " skipNoop=" + config.skipNoopBlockUpdates
                 + " nativeScheduledTicks=" + config.nativeScheduledTicks
                 + " maxChainedOverride=" + config.maxChainedUpdatesOverride);
         line(source, "native library: " + (NativeBridge.AVAILABLE ? "loaded" : "UNAVAILABLE")
@@ -61,6 +62,7 @@ public final class CrythstBoostCommand {
                     + " pushes=" + stats.pushes()
                     + " exec=" + stats.executed()
                     + " airSkipped=" + stats.skippedAir()
+                    + " noopSkipped=" + stats.skippedNoop()
                     + " limitSkipped=" + stats.skippedLimit()
                     + " failed=" + engine.isFailed());
             if (config.debugStats) {
@@ -81,6 +83,7 @@ public final class CrythstBoostCommand {
         line(source, "  pushes=" + stats.pushes()
                 + " executed=" + stats.executed()
                 + " airSkipped=" + stats.skippedAir()
+                + " noopSkipped=" + stats.skippedNoop()
                 + " limitSkipped=" + stats.skippedLimit());
         line(source, "  maxDepth=" + stats.maxDepth()
                 + " sections=" + stats.sections()
