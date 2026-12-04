@@ -2,6 +2,7 @@ package io.mikaple.crythst.boost.mixin;
 
 import io.mikaple.crythst.boost.BoostConfig;
 import io.mikaple.crythst.boost.nativebridge.NativeBridge;
+import io.mikaple.crythst.boost.optimization.NativeWireNetworkEvaluator;
 import io.mikaple.crythst.boost.optimization.OptimizedDefaultRedstoneWireEvaluator;
 import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.redstone.DefaultRedstoneWireEvaluator;
@@ -28,10 +29,13 @@ public abstract class RedstoneWireBlockMixin {
 
     @Inject(method = "<init>", at = @At("TAIL"))
     private void crythstboost$installWireEvaluator(CallbackInfo ci) {
-        if (!BoostConfig.get().nativeWireSourceOrder || !NativeBridge.AVAILABLE) {
+        if (!NativeBridge.AVAILABLE || !(this.evaluator instanceof DefaultRedstoneWireEvaluator)) {
             return;
         }
-        if (this.evaluator instanceof DefaultRedstoneWireEvaluator) {
+        if (BoostConfig.get().nativeWireNetwork) {
+            this.evaluator = new NativeWireNetworkEvaluator(
+                    (RedstoneWireBlock) (Object) this);
+        } else if (BoostConfig.get().nativeWireSourceOrder) {
             this.evaluator = new OptimizedDefaultRedstoneWireEvaluator(
                     (RedstoneWireBlock) (Object) this);
         }

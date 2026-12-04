@@ -123,8 +123,9 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "nativeEngine": true,
   "nativeScheduledTicks": false,
   "skipAirUpdates": true,
-  "skipNoopBlockUpdates": false,
+  "skipNoopBlockUpdates": true,
   "nativeWireSourceOrder": false,
+  "nativeWireNetwork": false,
   "maxChainedUpdatesOverride": -1,
   "logEngineErrors": true,
   "debugStats": false,
@@ -138,8 +139,9 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `nativeEngine` | 是否使用 Rust 引擎；用于 A/B |
 | `nativeScheduledTicks` | 实验：用 native 最小堆替代 `LevelTicks` 的 O(chunks) 扫描（默认关） |
 | `skipAirUpdates` | 跳过可证明无副作用的空气更新（默认开） |
-| `skipNoopBlockUpdates` | 跳过 `neighborChanged`/`updateShape` 为默认空实现的方块更新（默认关；会额外镜像 state id，按需开启） |
+| `skipNoopBlockUpdates` | 跳过 `neighborChanged`/`updateShape` 为默认空实现的方块更新（默认开；对全局 mixin 修改 `BlockBehaviour` 的服可关） |
 | `nativeWireSourceOrder` | 用 Rust 精确复刻红石粉 7 个二阶更新源的 JDK HashSet 顺序；默认关（实测 JNI/数组开销略大于 Java HashSet） |
+| `nativeWireNetwork` | 实验：Rust 求解有界导线网络并批量应用功率；最终状态随机对拍通过，但不保证逐回调 micro-timing，默认关 |
 | `maxChainedUpdatesOverride` | `-1` 使用 Minecraft 传入的链式上限；不建议改 |
 | `logEngineErrors` | native 失败时是否打印堆栈 |
 | `debugStats` | `/crythstboost status` 显示更多计数 |
@@ -154,6 +156,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 /crythstboost stats                # 聚合计数
 /crythstboost selftest             # 同一红石电路分别用 native / vanilla 构建并逐格比较
 /crythstboost wiretest [cases]     # 随机校验 Rust 7 源顺序和导线功率求解器
+/crythstboost wireworldtest [cases] # 随机世界电路：native 网络求解 vs vanilla 最终状态
 /crythstboost reload               # 重新读取配置并重装所有 level 引擎
 /crythstboost on|off               # 运行时开关
 ```

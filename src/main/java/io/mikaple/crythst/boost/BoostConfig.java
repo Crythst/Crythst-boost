@@ -44,7 +44,7 @@ public final class BoostConfig {
      * global mixins injected into {@code BlockBehaviour} cannot be detected by
      * reflection, so disable this if such a mod is installed.
      */
-    public boolean skipNoopBlockUpdates = false;
+    public boolean skipNoopBlockUpdates = true;
     /**
      * Optional override for the vanilla chained-update limit. {@code -1} uses
      * the value Minecraft passed to the level constructor (recommended).
@@ -59,6 +59,12 @@ public final class BoostConfig {
      * default redstone-wire evaluator. Order and micro-timing are unchanged.
      */
     public boolean nativeWireSourceOrder = false;
+    /**
+     * Experimental: solve a bounded wire component in Rust and batch-apply
+     * power changes. Final states are intended to match vanilla, but the
+     * interleaved callback micro-timing is not preserved. Off by default.
+     */
+    public boolean nativeWireNetwork = false;
 
 
     /**

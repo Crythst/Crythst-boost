@@ -219,7 +219,9 @@ TechMC 的红石粉章节指出：红石粉功率变化时，把 `{pos} ∪ pos.
 
 共同决定。Rust `wire::source_order` 精确复刻这套规则；`/crythstboost wiretest` 会用真实 `HashSet<BlockPos>` 对 5000 个随机坐标逐项比较。
 
-Rust 还实现了 `WireGrid::solve`：给定一个有界网格的 wire/conductor/other 类型、每个格子的 block signal 和当前 wire power，迭代到固定点，计算最终 wire power。它用于随机对拍和后续 native wire network 实验；当前**没有**替换默认 evaluator 的传播顺序（默认 evaluator 仍然逐导线更新，保持原版 micro-timing）。
+Rust 还实现了 `WireGrid::solve`：给定一个有界网格的 wire/conductor/other 类型、每个格子的 block signal 和当前 wire power，迭代到固定点，计算最终 wire power。
+
+`nativeWireNetwork=true` 时，`NativeWireNetworkEvaluator` 会 BFS 收集有界导线连通分量、构建快照、调用 Rust 求解、批量应用功率，再按每根变化导线的 7 源顺序发邻居更新。它能通过随机世界电路的**最终状态**对拍，但批量应用改变了 vanilla 的逐回调 micro-timing，所以默认关闭；默认 evaluator 仍然逐导线更新，保持原版时序。
 
 `nativeWireSourceOrder=true` 时，默认 evaluator 的 7 源顺序改用 Rust；实测该 JNI/数组开销略大于 Java HashSet，因此默认关闭，只作为精确性对照和后续优化的基础。
 

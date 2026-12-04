@@ -58,7 +58,7 @@ public final class NativeEngine {
         this.input = allocate(INITIAL_RECORDS);
         this.output = ByteBuffer.allocateDirect(UpdateRecord.BYTES).order(ByteOrder.nativeOrder());
         this.statsBuffer = ByteBuffer.allocateDirect(NativeStats.BYTES).order(ByteOrder.nativeOrder());
-        this.sections = new SectionMirror(level, handle, skipNoop);
+        this.sections = new SectionMirror(level, handle);
         if (skipNoop) {
             int result = NativeBridge.setStateFlags(handle, BlockStateFlags.build());
             if (result != 0) {

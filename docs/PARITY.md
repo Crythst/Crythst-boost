@@ -132,7 +132,20 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 - **当前默认行为**：`nativeWireSourceOrder=false`；Rust 顺序实现只作为精确性对照/后续基础，因为实测 JNI + 数组开销略大于 Java `HashSet`。
 - **未启用**：固定点求解器没有替换默认 evaluator 的逐导线传播；它的最终状态与测试一致，但不声称复刻 42 次 NC 回调的 micro-timing。要启用必须做逐回调序列对拍。
 
-## 9. 可选计划刻 next-index
+## 9. 实验：native 导线网络求解
+
+`nativeWireNetwork=true` 时，`NativeWireNetworkEvaluator`：
+
+1. BFS 收集有界导线连通分量（最多 4096 根、32768 格）；
+2. 快照 wire/conductor/other、block signal、当前 power；
+3. Rust 固定点求解最终 power；
+4. 先批量 `setBlock(flag 2)`，再按每根变化导线的 7 源精确顺序发出 `updateNeighborsAt`。
+
+随机世界测试 `wireworldtest 50`：50 个随机 wire/stone/redstone-block 电路，native 与 vanilla **最终方块状态**全部一致。
+
+**限制**：批量应用改变了 vanilla 逐导线交错更新的 micro-timing；因此默认关闭，不能宣称与 vanilla 逐回调一致。默认 evaluator 仍是原版；要默认开启必须先做逐回调序列对拍。
+
+## 10. 可选计划刻 next-index
 
 `nativeScheduledTicks` 只替换 `LevelTicks.sortContainersToTick` 的候选集合扫描，不替换：
 
@@ -152,7 +165,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 默认关闭；在计划刻对拍套件完成前不要默认开启。
 
-## 10. 端到端自测
+## 11. 端到端自测
 
 `/crythstboost selftest`：
 
@@ -166,7 +179,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 这不是完整的 tick-by-tick trace，但能在真实服务端上捕获绝大多数集成回归。
 
-## 11. 已知非玩法差异
+## 12. 已知非玩法差异
 
 1. 上述 debug listener 的全空气 Multi 极端情况；
 2. 达到链式上限时没有打印同样的 error 日志；
