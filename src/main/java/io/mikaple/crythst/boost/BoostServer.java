@@ -2,10 +2,12 @@ package io.mikaple.crythst.boost;
 
 import io.mikaple.crythst.boost.bridge.LevelNeighborUpdaterBridge;
 import io.mikaple.crythst.boost.mixin.CollectingNeighborUpdaterAccessor;
+import io.mikaple.crythst.boost.mixin.ServerLevelTicksAccessor;
 import io.mikaple.crythst.boost.nativebridge.NativeBridge;
 import io.mikaple.crythst.boost.nativebridge.NativeCollectingNeighborUpdater;
 import io.mikaple.crythst.boost.nativebridge.NativeEngine;
 import io.mikaple.crythst.boost.nativebridge.NativeStats;
+import io.mikaple.crythst.boost.nativebridge.NativeTickRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -60,8 +62,19 @@ public final class BoostServer {
             bridge.crythstboost$setNeighborUpdater(
                     new NativeCollectingNeighborUpdater(level, maxChained, engine));
             ENGINES.put(level, engine);
-            CrythstBoost.LOGGER.info("Installed native block-update engine for {} (maxChained={}, skipAir={})",
-                    level.dimension().identifier(), maxChained, config.skipAirUpdates);
+            if (config.nativeScheduledTicks) {
+                try {
+                    ServerLevelTicksAccessor ticks = (ServerLevelTicksAccessor) (Object) level;
+                    NativeTickRegistry.attach(ticks.crythstboost$blockTicks());
+                    NativeTickRegistry.attach(ticks.crythstboost$fluidTicks());
+                } catch (Throwable t) {
+                    CrythstBoost.LOGGER.error("Could not attach native scheduled-tick indexes for {}; "
+                            + "vanilla LevelTicks remains active", level.dimension().identifier(), t);
+                }
+            }
+            CrythstBoost.LOGGER.info("Installed native block-update engine for {} (maxChained={}, skipAir={}, scheduledTicks={})",
+                    level.dimension().identifier(), maxChained, config.skipAirUpdates,
+                    config.nativeScheduledTicks);
         } catch (Throwable t) {
             CrythstBoost.LOGGER.error("Could not install the native block-update engine for {}; "
                     + "keeping vanilla neighbour updates", level.dimension().identifier(), t);
@@ -79,6 +92,14 @@ public final class BoostServer {
                 instanceof NativeCollectingNeighborUpdater) {
             bridge.crythstboost$setNeighborUpdater(
                     new CollectingNeighborUpdater(level, engine.maxChained()));
+        }
+        try {
+            ServerLevelTicksAccessor ticks = (ServerLevelTicksAccessor) (Object) level;
+            NativeTickRegistry.detach(ticks.crythstboost$blockTicks());
+            NativeTickRegistry.detach(ticks.crythstboost$fluidTicks());
+        } catch (Throwable ignored) {
+            // The accessor is available whenever the mixin is applied; this is
+            // only defensive for unusual test environments.
         }
         engine.destroy();
     }
@@ -101,6 +122,13 @@ public final class BoostServer {
     public static void onEngineFailed(ServerLevel level, NativeEngine engine) {
         if (ENGINES.get(level) == engine) {
             ENGINES.remove(level);
+        }
+        try {
+            ServerLevelTicksAccessor ticks = (ServerLevelTicksAccessor) (Object) level;
+            NativeTickRegistry.detach(ticks.crythstboost$blockTicks());
+            NativeTickRegistry.detach(ticks.crythstboost$fluidTicks());
+        } catch (Throwable ignored) {
+            // Best-effort cleanup; shutdown() clears any remaining indexes.
         }
     }
 
@@ -157,5 +185,6 @@ public final class BoostServer {
             uninstall(level);
         }
         ENGINES.clear();
+        NativeTickRegistry.shutdown();
     }
 }

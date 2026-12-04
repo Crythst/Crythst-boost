@@ -52,6 +52,30 @@ public final class NativeBridge {
 
     public static native int getStats(long handle, ByteBuffer output);
 
+    // ------------------------------------------------------------------
+    // Optional scheduled-tick next-index (LevelChunkTicks stays authoritative)
+    // ------------------------------------------------------------------
+
+    public static native long tickIndexCreate();
+
+    public static native void tickIndexDestroy(long handle);
+
+    public static native void tickIndexPut(long handle, long chunkKey, long triggerTick);
+
+    public static native void tickIndexRemove(long handle, long chunkKey);
+
+    public static native void tickIndexClear(long handle);
+
+    /** Input is `count` pairs of `(chunkKey, triggerTick)` as native longs. */
+    public static native int tickIndexRebuild(long handle, ByteBuffer input, int count);
+
+    public static native int tickIndexBeginDue(long handle, long currentTick);
+
+    /** Output is up to `capacity` pairs of `(chunkKey, triggerTick)` as native longs. */
+    public static native int tickIndexPollPending(long handle, ByteBuffer output, int capacity);
+
+    public static native int tickIndexSize(long handle);
+
     public static native int recordBytes();
 
     public static native int recordFields();

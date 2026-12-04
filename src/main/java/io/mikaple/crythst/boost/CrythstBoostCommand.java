@@ -4,6 +4,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import io.mikaple.crythst.boost.nativebridge.NativeBridge;
 import io.mikaple.crythst.boost.nativebridge.NativeEngine;
 import io.mikaple.crythst.boost.nativebridge.NativeStats;
+import io.mikaple.crythst.boost.nativebridge.NativeTickRegistry;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -39,11 +40,13 @@ public final class CrythstBoostCommand {
         line(source, "config: enabled=" + config.enabled
                 + " native=" + config.nativeEngine
                 + " skipAir=" + config.skipAirUpdates
+                + " nativeScheduledTicks=" + config.nativeScheduledTicks
                 + " maxChainedOverride=" + config.maxChainedUpdatesOverride);
         line(source, "native library: " + (NativeBridge.AVAILABLE ? "loaded" : "UNAVAILABLE")
                 + (NativeBridge.AVAILABLE ? "" : " (" + NativeBridge.LOAD_ERROR + ")"));
         List<NativeEngine> engines = BoostServer.engines();
-        line(source, "engines: " + engines.size());
+        line(source, "engines: " + engines.size()
+                + " scheduledTickIndexes=" + NativeTickRegistry.attached());
         for (NativeEngine engine : engines) {
             ServerLevel level = engine.level();
             NativeStats stats = engine.stats();

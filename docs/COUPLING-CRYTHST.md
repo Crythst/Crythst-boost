@@ -59,11 +59,13 @@ for (WorldRegion region : service.regions()) {
 
 - 不要为 region 再创建一个 `NativeEngine`。引擎是 per-`ServerLevel` 的，region 共享同一个 updater；否则会出现两套调度栈。
 - 不要在 region tick 中直接调用 Rust `step`。保持 Java 侧唯一的 `NativeCollectingNeighborUpdater` 入口。
-- 不要把 `blockTicks` / `fluidTicks` 同时交给 Crythst region tick 和 vanilla `LevelTicks`。当前版本两者都不接管；未来接管时必须二选一。
+- 不要把 `blockTicks` / `fluidTicks` 同时交给 Crythst region tick 和 vanilla `LevelTicks`。默认两者都不接管；开启 `nativeScheduledTicks` 后 Crythst Boost 也只替换 next-index 扫描，不接管 tick 执行或持久化。未来真正接管时必须二选一。
 
-## 5. 未来：原生 scheduled tick
+## 5. 可选：native scheduled tick next-index
 
-如果后续实现 native scheduled tick，建议的耦合方式：
+`nativeScheduledTicks=true`（默认 false）时，Crythst Boost 已为每个 `LevelTicks` 挂一个 Rust 最小堆，只加速“哪些 chunk 的 next tick 到期”的扫描。`LevelChunkTicks` 仍是权威来源，最终顺序不变。
+
+如果 Crythst 区域 tick 也要接管 `blockTicks` / `fluidTicks`，建议：
 
 1. Crythst 的 `RegionTickSettings.blockTicks` 为 true 时，由 region 服务向 Crythst Boost 注册该 region 的 chunk 集合；
 2. Crythst Boost 从 vanilla `LevelChunkTicks` 镜像 due tick 到 native 优先队列；

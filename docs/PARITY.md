@@ -113,7 +113,27 @@ Rust 用 `EXEC_MULTI_INIT` 把“第一个方向 + 初始化请求”交给 Java
 - Multi：第一个方向执行前通知 `UPDATE_ORDER` 中除 skip 外的 6 个位置，与 vanilla 一致。
 - 极端情况：一个 Multi 的所有邻居都是空气，Rust 在第一次方向之后直接跳过剩余方向；如果这是该 Multi 的第一次输出且 experiments 关闭，debug listener 可能没有被调用。vanilla 会调用一次。这只影响 F3 邻居更新调试广播，不影响方块状态、随机数或 tick 顺序。
 
-## 7. 端到端自测
+## 7. 可选计划刻 next-index
+
+`nativeScheduledTicks` 只替换 `LevelTicks.sortContainersToTick` 的候选集合扫描，不替换：
+
+- `LevelChunkTicks` 的优先队列；
+- `ScheduledTick.INTRA_TICK_DRAIN_ORDER`；
+- `subTickOrder` 分配；
+- `drainContainers` / `rescheduleLeftoverContainers`。
+
+因此最终执行顺序不变。需要证明的是“候选集合完全相同”：
+
+- 每个 `nextTickForContainer` 的写入/删除都有对应 hook（`addContainer`、`removeContainer`、`updateContainerScheduling`、`clearArea`、`sortContainersToTick`）；
+- 堆使用惰性删除，`beginDue` 用权威 map 校验，过期条目丢弃；
+- 非 tickable 的到期 chunk 原值重新入堆，留给下一 tick；
+- `beginDue` 是快照，处理期间新调度的条目不会在本 tick 被提前看到。
+
+`containersToTick` 插入顺序不同，但 `CONTAINER_DRAIN_ORDER` 由 `priority` 和全局唯一 `subTickOrder` 决定，每次取出的最小值唯一，drain 顺序不变。
+
+默认关闭；在计划刻对拍套件完成前不要默认开启。
+
+## 8. 端到端自测
 
 `/crythstboost selftest`：
 
@@ -127,7 +147,7 @@ Rust 用 `EXEC_MULTI_INIT` 把“第一个方向 + 初始化请求”交给 Java
 
 这不是完整的 tick-by-tick trace，但能在真实服务端上捕获绝大多数集成回归。
 
-## 8. 已知非玩法差异
+## 9. 已知非玩法差异
 
 1. 上述 debug listener 的全空气 Multi 极端情况；
 2. 达到链式上限时没有打印同样的 error 日志；

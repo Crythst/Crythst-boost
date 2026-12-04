@@ -40,10 +40,11 @@ Crythst Boost 把这套调度搬进 Rust：
 
 以下子系统仍由 vanilla 负责，以保证微时序完全一致：
 
-- 计划刻 `LevelTicks`（方块/流体 scheduled ticks）；
 - 方块实体 tick；
 - 随机刻；
 - 方块行为本身的 native 重写（红石线、比较器、活塞等仍调用 Java）。
+
+计划刻 `LevelTicks` 提供一个**默认关闭**的实验加速：`nativeScheduledTicks` 只把“哪些 chunk 的 next tick 已到期”的 O(chunks) 扫描换成 Rust 最小堆，`LevelChunkTicks` 仍然是计划刻的权威来源，最终 `priority`/`subTickOrder` 顺序和持久化都不变。默认关闭，待计划刻对拍套件完整后再默认开启。
 
 这些是后续路线图，不以“半原生”实现换取行为差异。
 
@@ -105,6 +106,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 {
   "enabled": true,
   "nativeEngine": true,
+  "nativeScheduledTicks": false,
   "skipAirUpdates": true,
   "maxChainedUpdatesOverride": -1,
   "logEngineErrors": true,
@@ -117,6 +119,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | --- | --- |
 | `enabled` | 总开关；关闭后所有维度保持 vanilla 更新器 |
 | `nativeEngine` | 是否使用 Rust 引擎；用于 A/B |
+| `nativeScheduledTicks` | 实验：用 native 最小堆替代 `LevelTicks` 的 O(chunks) 扫描（默认关） |
 | `skipAirUpdates` | 跳过可证明无副作用的空气更新（默认开） |
 | `maxChainedUpdatesOverride` | `-1` 使用 Minecraft 传入的链式上限；不建议改 |
 | `logEngineErrors` | native 失败时是否打印堆栈 |
@@ -143,7 +146,8 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 - `limitSkipped`：被链式上限丢弃的更新数；
 - `maxDepth`：调度栈最大深度；
 - `sections`：已镜像的 16³ section 数；
-- `unknownSections`：镜像未知、因此保守交给 Java 的空气判断次数。
+- `unknownSections`：镜像未知、因此保守交给 Java 的空气判断次数；
+- `scheduledTickIndexes`：已挂载的 native 计划刻索引数量（每个维度 block + fluid 各一个）。
 
 ## 正确性
 

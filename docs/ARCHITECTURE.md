@@ -194,7 +194,37 @@ Rust 的 `count` 与 vanilla 相同：每次入队 +1，整轮 cascade 结束后
 - `step` 返回 `-1`、JNI 异常、未知记录：`NativeEngine.fail` 标记失败；当前 cascade 通过 `reset` 清理；后续调用 `NativeCollectingNeighborUpdater.submit*` 返回 false，走 `super`。
 - 配置 `enabled=false`：`reload` 时卸载引擎并恢复 vanilla updater。
 
-## 8. 线程模型
+## 8. 可选：计划刻 next-index
+
+`nativeScheduledTicks=true` 时，每个 `LevelTicks`（每维度 block + fluid 各一个）额外挂一个 Rust 最小堆：
+
+```text
+key = ChunkPos.pack
+value = container.peek().triggerTick()
+```
+
+它只替换 `LevelTicks.sortContainersToTick` 中“遍历 `nextTickForContainer` 找到期 chunk”的 O(chunks) 扫描：
+
+1. `NativeTickIndex.beginDue(currentTick)` 从堆中取出所有 `tick <= currentTick` 的快照；
+2. Java 逐个按 vanilla 逻辑：
+   - container 不存在 / peek 为空 → 从 map 移除；
+   - peek 已晚于 currentTick → 更新 map 并重新入堆；
+   - `tickCheck` 通过 → 从 map 移除并加入 `containersToTick`；
+   - 不通过 → 保留 map，原值重新入堆；
+3. `LevelChunkTicks` 仍然是计划刻的唯一权威来源；`priority` / `subTickOrder` / 持久化都在 Java。
+
+同步点（mixin）：
+
+- `addContainer` / `removeContainer`；
+- `updateContainerScheduling`；
+- `sortContainersToTick`；
+- `clearArea`（重建索引）。
+
+堆使用惰性删除：`put` 只更新 map 并压入新条目，旧条目在 `beginDue` 时用 map 校验并丢弃。`beginDue` 先做快照，因此 Java 处理过程中新 `put` 的条目留到下一次 tick，与 vanilla 的一次 map 遍历一致。
+
+`containersToTick` 的插入顺序与 vanilla 不同，但 `CONTAINER_DRAIN_ORDER` 由 `ScheduledTick.INTRA_TICK_DRAIN_ORDER`（priority + 全局唯一 subTickOrder）决定，是全序；每次 poll 的最小值唯一，因此 drain 顺序不变。
+
+## 9. 线程模型
 
 所有入口都在 server thread：
 
@@ -206,7 +236,7 @@ Rust 的 `count` 与 vanilla 相同：每次入队 +1，整轮 cascade 结束后
 
 Rust 引擎没有内部锁，也不跨线程共享。
 
-## 9. 性能模型
+## 10. 性能模型
 
 每次方块变化：
 

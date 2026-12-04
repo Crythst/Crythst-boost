@@ -26,6 +26,13 @@ public final class BoostConfig {
     /** Use the Rust engine. Disable to A/B test against vanilla. */
     public boolean nativeEngine = true;
     /**
+     * Experimental: replace the O(chunks) {@code LevelTicks} container scan
+     * with the native next-tick heap. Vanilla {@code LevelChunkTicks} remains
+     * authoritative for order and persistence. Off by default until the
+     * scheduled-tick parity suite is complete.
+     */
+    public boolean nativeScheduledTicks = false;
+    /**
      * Skip neighbour/shape callbacks for positions whose state is air. Air's
      * vanilla {@code handleNeighborChanged} and {@code updateShape} are
      * provable no-ops, so this does not change update order or RNG use.

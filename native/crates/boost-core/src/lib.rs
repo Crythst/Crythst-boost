@@ -14,6 +14,7 @@ mod mask;
 mod pos;
 mod record;
 mod stats;
+mod tick;
 
 pub use engine::{Engine, Exec, StepResult};
 pub use mask::SectionMask;
@@ -23,3 +24,4 @@ pub use record::{
     KIND_MULTI, KIND_SHAPE, KIND_SIMPLE, RECORD_BYTES, RECORD_FIELDS,
 };
 pub use stats::Stats;
+pub use tick::TickIndex;

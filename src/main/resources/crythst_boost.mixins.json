@@ -7,7 +7,9 @@
     "CollectingNeighborUpdaterAccessor",
     "LevelChunkMixin",
     "LevelNeighborUpdaterMixin",
-    "ServerLevelMixin"
+    "LevelTicksMixin",
+    "ServerLevelMixin",
+    "ServerLevelTicksAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

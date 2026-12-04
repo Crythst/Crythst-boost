@@ -7,7 +7,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 
 use crythst_boost_core::{
-    Engine, RawRecord, SectionMask, Stats, RECORD_BYTES, RECORD_FIELDS,
+    Engine, RawRecord, SectionMask, Stats, TickIndex, RECORD_BYTES, RECORD_FIELDS,
 };
 use jni::objects::{JByteBuffer, JClass, JLongArray};
 use jni::sys::{jboolean, jint, jlong, JNI_FALSE, JNI_TRUE};
@@ -297,6 +297,198 @@ pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_r
     _class: JClass,
 ) -> jint {
     RECORD_BYTES as jint
+}
+
+// ---------------------------------------------------------------------------
+// Scheduled-tick next-index (optional; LevelChunkTicks stays authoritative)
+// ---------------------------------------------------------------------------
+
+#[inline]
+unsafe fn tick_index_mut<'a>(handle: jlong) -> Option<&'a mut TickIndex> {
+    if handle == 0 {
+        None
+    } else {
+        Some(&mut *(handle as *mut TickIndex))
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_tickIndexCreate(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jlong {
+    match catch_unwind(AssertUnwindSafe(|| {
+        Box::into_raw(Box::new(TickIndex::new())) as jlong
+    })) {
+        Ok(handle) => handle,
+        Err(_) => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_tickIndexDestroy(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    if handle == 0 {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        drop(Box::from_raw(handle as *mut TickIndex));
+    }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_tickIndexPut(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    key: jlong,
+    tick: jlong,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        if let Some(index) = tick_index_mut(handle) {
+            index.put(key, tick);
+        }
+    }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_tickIndexRemove(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    key: jlong,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        if let Some(index) = tick_index_mut(handle) {
+            index.remove(key);
+        }
+    }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_tickIndexClear(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        if let Some(index) = tick_index_mut(handle) {
+            index.clear();
+        }
+    }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_tickIndexRebuild(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    input: JByteBuffer,
+    count: jint,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+        let Some(index) = tick_index_mut(handle) else {
+            return JNI_ERR;
+        };
+        if count < 0 {
+            return JNI_ERR;
+        }
+        let needed = (count as usize) * 16;
+        let capacity = env.get_direct_buffer_capacity(&input).unwrap_or(0);
+        if capacity < needed {
+            return JNI_ERR;
+        }
+        let ptr = match env.get_direct_buffer_address(&input) {
+            Ok(ptr) => ptr,
+            Err(_) => return JNI_ERR,
+        };
+        let mut entries = Vec::with_capacity(count as usize);
+        for index in 0..count as usize {
+            let base = ptr.add(index * 16);
+            let mut key_bytes = [0u8; 8];
+            let mut tick_bytes = [0u8; 8];
+            ptr::copy_nonoverlapping(base, key_bytes.as_mut_ptr(), 8);
+            ptr::copy_nonoverlapping(base.add(8), tick_bytes.as_mut_ptr(), 8);
+            entries.push((
+                i64::from_ne_bytes(key_bytes),
+                i64::from_ne_bytes(tick_bytes),
+            ));
+        }
+        index.rebuild(entries);
+        JNI_OK
+    }));
+    result.unwrap_or(JNI_ERR)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_tickIndexBeginDue(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    current_tick: jlong,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+        match tick_index_mut(handle) {
+            Some(index) => index.begin_due(current_tick) as jint,
+            None => JNI_ERR,
+        }
+    }));
+    result.unwrap_or(JNI_ERR)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_tickIndexPollPending(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    output: JByteBuffer,
+    capacity: jint,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+        let Some(index) = tick_index_mut(handle) else {
+            return JNI_ERR;
+        };
+        if capacity < 0 {
+            return JNI_ERR;
+        }
+        let needed = (capacity as usize) * 16;
+        let out_capacity = env.get_direct_buffer_capacity(&output).unwrap_or(0);
+        if out_capacity < needed {
+            return JNI_ERR;
+        }
+        let ptr = match env.get_direct_buffer_address(&output) {
+            Ok(ptr) => ptr,
+            Err(_) => return JNI_ERR,
+        };
+        let pending = index.poll_pending(capacity as usize);
+        for (slot, (tick, key)) in pending.iter().enumerate() {
+            let base = ptr.add(slot * 16);
+            let key_bytes = key.to_ne_bytes();
+            let tick_bytes = tick.to_ne_bytes();
+            ptr::copy_nonoverlapping(key_bytes.as_ptr(), base, 8);
+            ptr::copy_nonoverlapping(tick_bytes.as_ptr(), base.add(8), 8);
+        }
+        pending.len() as jint
+    }));
+    result.unwrap_or(JNI_ERR)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_tickIndexSize(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+        match tick_index_mut(handle) {
+            Some(index) => index.len() as jint,
+            None => JNI_ERR,
+        }
+    }));
+    result.unwrap_or(JNI_ERR)
 }
 
 #[no_mangle]
