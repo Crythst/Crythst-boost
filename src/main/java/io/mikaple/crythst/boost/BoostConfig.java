@@ -55,6 +55,7 @@ public final class BoostConfig {
     /** Extra per-level counters in `/crythstboost status`. */
     public boolean debugStats = false;
 
+
     /**
      * Pre-warm the native section mirror when a Crythst world region becomes
      * active. This is inert when Crythst is not installed.
