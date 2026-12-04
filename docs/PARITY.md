@@ -134,12 +134,11 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 ## 9. 实验：导线更新 epoch 缓存
 
-`cacheWireUpdates` 在 `DefaultRedstoneWireEvaluator` 外再包一层：每次方块写入递增 level epoch；若同一导线再次收到更新时 epoch 未变，说明自上次计算以来没有任何方块状态变化，目标功率必然相同，直接跳过。
+`cacheWireUpdates` 在 `DefaultRedstoneWireEvaluator` 外再包一层：每个 section 维护版本号，导线缓存签名由周围 3×3×3 个 section 的版本组成；签名未变时直接使用缓存 target，不再调用 `getBlockSignal`/`getIncomingWireSignal`。
 
-- 语义上只跳过“无写入间隔内的重复计算”，状态写入/7 源顺序/邻居通知与原版一致；
-- 实测 31×31 红石线 200 tick：开启 47.17 ms/toggle，关闭 47.23 ms/toggle，基本无收益；
-- 原因是导线功率变化本身就会写方块并递增 epoch，密集网络里很难命中；
-- 默认关闭。
+- 语义上只跳过“周围 section 无写入时的重复计算”，状态写入/7 源顺序/邻居通知与原版一致；
+- 实测 31×31 红石线 200 tick：开启 48.36 ms/toggle，关闭 47.2 ms/toggle；27 个 section 版本查询 + 命中率低，反而略慢；
+- 默认关闭。下一步应改成更精确/更低开销的依赖版本（位置级或 callback 级），而不是继续加 section 查询。
 
 ## 10. 实验：native 导线网络求解
 

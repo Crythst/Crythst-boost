@@ -107,7 +107,7 @@ public final class BoostServer {
 
     /** Called after an accepted {@code LevelChunk.setBlockState}. */
     public static void onBlockChanged(ServerLevel level, BlockPos pos, BlockState state) {
-        io.mikaple.crythst.boost.optimization.WireUpdateCache.onBlockChanged(level);
+        io.mikaple.crythst.boost.optimization.WireUpdateCache.onBlockChanged(level, pos);
         NativeEngine engine = ENGINES.get(level);
         if (engine != null) {
             engine.setBlockChanged(pos, state);

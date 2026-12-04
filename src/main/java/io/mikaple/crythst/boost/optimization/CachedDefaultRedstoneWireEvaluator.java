@@ -32,26 +32,23 @@ public class CachedDefaultRedstoneWireEvaluator extends DefaultRedstoneWireEvalu
             return;
         }
         WireUpdateCache cache = WireUpdateCache.get(serverLevel);
-        long packed = pos.asLong();
-        long epoch = cache.epoch();
-        if (cache.isFresh(packed, epoch)) {
-            return;
+        long signature = cache.signature(pos);
+        int targetStrength = cache.getTarget(pos, signature);
+        if (targetStrength < 0) {
+            // Same as DefaultRedstoneWireEvaluator.calculateTargetStrength.
+            int blockSignal = this.getBlockSignal(level, pos);
+            targetStrength = blockSignal == 15
+                    ? blockSignal
+                    : Math.max(blockSignal, this.getIncomingWireSignal(level, pos));
+            cache.putTarget(pos, signature, targetStrength);
         }
 
-        // Same as DefaultRedstoneWireEvaluator.calculateTargetStrength.
-        int blockSignal = this.getBlockSignal(level, pos);
-        int targetStrength = blockSignal == 15
-                ? blockSignal
-                : Math.max(blockSignal, this.getIncomingWireSignal(level, pos));
-
         if (state.getValue(RedstoneWireBlock.POWER) == targetStrength) {
-            cache.mark(packed, cache.epoch());
             return;
         }
         if (level.getBlockState(pos) == state) {
             level.setBlock(pos, state.setValue(RedstoneWireBlock.POWER, targetStrength), 2);
         }
-        cache.mark(packed, cache.epoch());
 
         Set<BlockPos> toUpdate = Sets.newHashSet();
         toUpdate.add(pos);
