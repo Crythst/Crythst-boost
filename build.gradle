@@ -34,6 +34,8 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+def jfrFile = providers.gradleProperty('boostJfr').getOrNull()
+
 loom {
     mods {
         crythst_boost {
@@ -46,6 +48,9 @@ loom {
             name = 'Crythst Boost Server'
             runDir = 'runs/server'
             vmArgs '-Xms512m', '-Xmx2G'
+            if (jfrFile != null) {
+                vmArgs "-XX:StartFlightRecording=filename=${jfrFile},settings=profile,dumponexit=true"
+            }
         }
     }
 }
@@ -114,6 +119,7 @@ tasks.named('processResources').configure {
             mod_author           : project.mod_author,
             description          : project.description,
             license              : project.license,
+            mod_environment      : project.mod_environment,
             minecraft_version    : project.minecraft_version,
             fabric_loader_version: project.fabric_loader_version,
             fabric_version       : project.fabric_version

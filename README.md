@@ -72,6 +72,14 @@ Gradle 会：
 ./gradlew build -PskipRust=true
 ```
 
+默认产物是**专用服务器**环境（`environment: "server"`）。如果要在**单机/客户端集成服务器**里测试，需要让 Fabric 在客户端进程加载它：
+
+```sh
+./gradlew build -Pmod_environment='*'
+```
+
+然后把 jar 放进 `.minecraft/versions/<实例>/mods/`。连接远程服务器时客户端侧不会生效，远程服务器仍然需要自己安装。
+
 ### 交叉编译 / 全平台
 
 `native/build-targets.sh` 把产物复制到 `native/prebuilt/<os>/<arch>/`，Gradle 会自动收集：

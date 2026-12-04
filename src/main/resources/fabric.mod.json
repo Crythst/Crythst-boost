@@ -8,7 +8,7 @@
     "${mod_author}"
   ],
   "license": "${license}",
-  "environment": "server",
+  "environment": "${mod_environment}",
   "entrypoints": {
     "main": [
       "io.mikaple.crythst.boost.CrythstBoost"

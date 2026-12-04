@@ -1,6 +1,7 @@
 package io.mikaple.crythst.boost;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import io.mikaple.crythst.boost.nativebridge.NativeBridge;
 import io.mikaple.crythst.boost.nativebridge.NativeEngine;
 import io.mikaple.crythst.boost.nativebridge.NativeStats;
@@ -29,6 +30,11 @@ public final class CrythstBoostCommand {
                 .then(Commands.literal("status").executes(context -> status(context.getSource())))
                 .then(Commands.literal("stats").executes(context -> stats(context.getSource())))
                 .then(Commands.literal("selftest").executes(context -> selftest(context.getSource())))
+                .then(Commands.literal("stress")
+                        .executes(context -> stress(context.getSource(), 400))
+                        .then(Commands.argument("ticks", IntegerArgumentType.integer(1, 20_000))
+                                .executes(context -> stress(context.getSource(),
+                                        IntegerArgumentType.getInteger(context, "ticks")))))
                 .then(Commands.literal("reload").executes(context -> reload(context.getSource())))
                 .then(Commands.literal("on").executes(context -> toggle(context.getSource(), true)))
                 .then(Commands.literal("off").executes(context -> toggle(context.getSource(), false))));
@@ -94,6 +100,16 @@ public final class CrythstBoostCommand {
         }
         source.sendFailure(Component.literal("Crythst Boost selftest FAILED: " + result.message()));
         return 0;
+    }
+
+    private static int stress(CommandSourceStack source, int ticks) {
+        if (StressTest.isRunning()) {
+            source.sendFailure(Component.literal("Crythst Boost stress test is already running"));
+            return 0;
+        }
+        StressTest.start(source.getLevel(), ticks);
+        line(source, "Crythst Boost stress test started for " + ticks + " ticks");
+        return 1;
     }
 
     private static int reload(CommandSourceStack source) {
