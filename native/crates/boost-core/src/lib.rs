@@ -15,6 +15,7 @@ mod pos;
 mod record;
 mod stats;
 mod tick;
+pub mod wire;
 
 pub use engine::{Engine, Exec, StepResult};
 pub use mask::SectionMask;

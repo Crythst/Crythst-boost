@@ -1,0 +1,39 @@
+package io.mikaple.crythst.boost.mixin;
+
+import io.mikaple.crythst.boost.BoostConfig;
+import io.mikaple.crythst.boost.nativebridge.NativeBridge;
+import io.mikaple.crythst.boost.optimization.OptimizedDefaultRedstoneWireEvaluator;
+import net.minecraft.world.level.block.RedstoneWireBlock;
+import net.minecraft.world.level.redstone.DefaultRedstoneWireEvaluator;
+import net.minecraft.world.level.redstone.RedstoneWireEvaluator;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Mutable;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/**
+ * Installs the native-order default wire evaluator. The experimental
+ * evaluator is intentionally left untouched because it owns a different
+ * update queue and consumes random numbers.
+ */
+@Mixin(RedstoneWireBlock.class)
+public abstract class RedstoneWireBlockMixin {
+    @Shadow
+    @Final
+    @Mutable
+    private RedstoneWireEvaluator evaluator;
+
+    @Inject(method = "<init>", at = @At("TAIL"))
+    private void crythstboost$installWireEvaluator(CallbackInfo ci) {
+        if (!BoostConfig.get().nativeWireSourceOrder || !NativeBridge.AVAILABLE) {
+            return;
+        }
+        if (this.evaluator instanceof DefaultRedstoneWireEvaluator) {
+            this.evaluator = new OptimizedDefaultRedstoneWireEvaluator(
+                    (RedstoneWireBlock) (Object) this);
+        }
+    }
+}

@@ -125,7 +125,14 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 - Multi：第一个方向执行前通知 `UPDATE_ORDER` 中除 skip 外的 6 个位置，与 vanilla 一致。
 - 极端情况：一个 Multi 的所有邻居都是空气，Rust 在第一次方向之后直接跳过剩余方向；如果这是该 Multi 的第一次输出且 experiments 关闭，debug listener 可能没有被调用。vanilla 会调用一次。这只影响 F3 邻居更新调试广播，不影响方块状态、随机数或 tick 顺序。
 
-## 8. 可选计划刻 next-index
+## 8. 红石粉 7 源顺序与功率求解器
+
+- **7 源顺序**：Rust `source_order` 复刻默认 `HashSet<BlockPos>` 的哈希/桶/插入顺序；`/crythstboost wiretest` 对 5000 个随机坐标与真实 Java `HashSet` 逐项比较，全部一致。
+- **功率求解器**：Rust `WireGrid::solve` 用固定点迭代计算最终 wire power；`wiretest` 用独立 Java 参考实现随机对拍 500 个网格。
+- **当前默认行为**：`nativeWireSourceOrder=false`；Rust 顺序实现只作为精确性对照/后续基础，因为实测 JNI + 数组开销略大于 Java `HashSet`。
+- **未启用**：固定点求解器没有替换默认 evaluator 的逐导线传播；它的最终状态与测试一致，但不声称复刻 42 次 NC 回调的 micro-timing。要启用必须做逐回调序列对拍。
+
+## 9. 可选计划刻 next-index
 
 `nativeScheduledTicks` 只替换 `LevelTicks.sortContainersToTick` 的候选集合扫描，不替换：
 
@@ -145,7 +152,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 默认关闭；在计划刻对拍套件完成前不要默认开启。
 
-## 9. 端到端自测
+## 10. 端到端自测
 
 `/crythstboost selftest`：
 
@@ -159,7 +166,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 这不是完整的 tick-by-tick trace，但能在真实服务端上捕获绝大多数集成回归。
 
-## 10. 已知非玩法差异
+## 11. 已知非玩法差异
 
 1. 上述 debug listener 的全空气 Multi 极端情况；
 2. 达到链式上限时没有打印同样的 error 日志；

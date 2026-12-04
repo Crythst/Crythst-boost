@@ -208,7 +208,22 @@ Rust 只把这些 flags 用于**跳过可证明无副作用的回调**；真正�
 - `step` 返回 `-1`、JNI 异常、未知记录：`NativeEngine.fail` 标记失败；当前 cascade 通过 `reset` 清理；后续调用 `NativeCollectingNeighborUpdater.submit*` 返回 false，走 `super`。
 - 配置 `enabled=false`：`reload` 时卸载引擎并恢复 vanilla updater。
 
-## 8. 可选：计划刻 next-index
+## 8. 红石粉：7 源顺序与功率求解器
+
+TechMC 的红石粉章节指出：红石粉功率变化时，把 `{pos} ∪ pos.relative(Direction.values())` 放进默认 `HashSet`，再按它的迭代顺序对 7 个位置调用 `updateNeighborsAt`。7 个元素不会扩容，所以顺序由：
+
+- `BlockPos.hashCode() = (y + z*31)*31 + x`
+- JDK `HashMap` spread：`h ^ (h >>> 16)`
+- 16 个 bucket 的索引 `& 15`
+- 同 bucket 的插入顺序
+
+共同决定。Rust `wire::source_order` 精确复刻这套规则；`/crythstboost wiretest` 会用真实 `HashSet<BlockPos>` 对 5000 个随机坐标逐项比较。
+
+Rust 还实现了 `WireGrid::solve`：给定一个有界网格的 wire/conductor/other 类型、每个格子的 block signal 和当前 wire power，迭代到固定点，计算最终 wire power。它用于随机对拍和后续 native wire network 实验；当前**没有**替换默认 evaluator 的传播顺序（默认 evaluator 仍然逐导线更新，保持原版 micro-timing）。
+
+`nativeWireSourceOrder=true` 时，默认 evaluator 的 7 源顺序改用 Rust；实测该 JNI/数组开销略大于 Java HashSet，因此默认关闭，只作为精确性对照和后续优化的基础。
+
+## 9. 可选：计划刻 next-index
 
 `nativeScheduledTicks=true` 时，每个 `LevelTicks`（每维度 block + fluid 各一个）额外挂一个 Rust 最小堆：
 
@@ -238,7 +253,7 @@ value = container.peek().triggerTick()
 
 `containersToTick` 的插入顺序与 vanilla 不同，但 `CONTAINER_DRAIN_ORDER` 由 `ScheduledTick.INTRA_TICK_DRAIN_ORDER`（priority + 全局唯一 subTickOrder）决定，是全序；每次 poll 的最小值唯一，因此 drain 顺序不变。
 
-## 9. 线程模型
+## 10. 线程模型
 
 所有入口都在 server thread：
 
@@ -250,7 +265,7 @@ value = container.peek().triggerTick()
 
 Rust 引擎没有内部锁，也不跨线程共享。
 
-## 10. 性能模型
+## 11. 性能模型
 
 每次方块变化：
 

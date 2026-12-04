@@ -81,6 +81,10 @@ public final class NativeBridge {
 
     public static native int tickIndexSize(long handle);
 
+    public static native long[] wireSourceOrder(long packedPos);
+
+    public static native int wireSolve(ByteBuffer input, ByteBuffer output);
+
     public static native int recordBytes();
 
     public static native int recordFields();

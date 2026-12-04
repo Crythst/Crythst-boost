@@ -30,6 +30,11 @@ public final class CrythstBoostCommand {
                 .then(Commands.literal("status").executes(context -> status(context.getSource())))
                 .then(Commands.literal("stats").executes(context -> stats(context.getSource())))
                 .then(Commands.literal("selftest").executes(context -> selftest(context.getSource())))
+                .then(Commands.literal("wiretest")
+                        .executes(context -> wiretest(context.getSource(), 200))
+                        .then(Commands.argument("cases", IntegerArgumentType.integer(1, 10_000))
+                                .executes(context -> wiretest(context.getSource(),
+                                        IntegerArgumentType.getInteger(context, "cases")))))
                 .then(Commands.literal("stress")
                         .executes(context -> stress(context.getSource(), 400))
                         .then(Commands.argument("ticks", IntegerArgumentType.integer(1, 20_000))
@@ -102,6 +107,16 @@ public final class CrythstBoostCommand {
             return 1;
         }
         source.sendFailure(Component.literal("Crythst Boost selftest FAILED: " + result.message()));
+        return 0;
+    }
+
+    private static int wiretest(CommandSourceStack source, int cases) {
+        WireRandomTest.Result result = WireRandomTest.run(cases);
+        if (result.passed()) {
+            line(source, "Crythst Boost wiretest PASSED: " + result.message());
+            return 1;
+        }
+        source.sendFailure(Component.literal("Crythst Boost wiretest FAILED: " + result.message()));
         return 0;
     }
 

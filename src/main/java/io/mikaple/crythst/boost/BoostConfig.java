@@ -54,6 +54,11 @@ public final class BoostConfig {
     public boolean logEngineErrors = true;
     /** Extra per-level counters in `/crythstboost status`. */
     public boolean debugStats = false;
+    /**
+     * Use Rust for the exact seven-source second-order update order in the
+     * default redstone-wire evaluator. Order and micro-timing are unchanged.
+     */
+    public boolean nativeWireSourceOrder = false;
 
 
     /**

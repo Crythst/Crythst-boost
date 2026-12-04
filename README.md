@@ -124,6 +124,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "nativeScheduledTicks": false,
   "skipAirUpdates": true,
   "skipNoopBlockUpdates": true,
+  "nativeWireSourceOrder": false,
   "maxChainedUpdatesOverride": -1,
   "logEngineErrors": true,
   "debugStats": false,
@@ -138,6 +139,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `nativeScheduledTicks` | 实验：用 native 最小堆替代 `LevelTicks` 的 O(chunks) 扫描（默认关） |
 | `skipAirUpdates` | 跳过可证明无副作用的空气更新（默认开） |
 | `skipNoopBlockUpdates` | 跳过 `neighborChanged`/`updateShape` 为默认空实现的方块更新（默认开；对全局 mixin 修改 `BlockBehaviour` 的服可关） |
+| `nativeWireSourceOrder` | 用 Rust 精确复刻红石粉 7 个二阶更新源的 JDK HashSet 顺序；默认关（实测 JNI/数组开销略大于 Java HashSet） |
 | `maxChainedUpdatesOverride` | `-1` 使用 Minecraft 传入的链式上限；不建议改 |
 | `logEngineErrors` | native 失败时是否打印堆栈 |
 | `debugStats` | `/crythstboost status` 显示更多计数 |
@@ -151,6 +153,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 /crythstboost status               # 配置、native 加载状态、每个维度引擎状态
 /crythstboost stats                # 聚合计数
 /crythstboost selftest             # 同一红石电路分别用 native / vanilla 构建并逐格比较
+/crythstboost wiretest [cases]     # 随机校验 Rust 7 源顺序和导线功率求解器
 /crythstboost reload               # 重新读取配置并重装所有 level 引擎
 /crythstboost on|off               # 运行时开关
 ```
@@ -161,6 +164,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 - `executed`：返回给 Java 的可执行记录数；
 - `airSkipped`：Rust 直接判定为空气并跳过的更新数（不产生 Java 调用）；
 - `noopSkipped`：目标方块的 `neighborChanged`/`updateShape` 是默认空实现而跳过的更新数；
+- `wiretest`：随机位置逐项比较 Rust 顺序与真实 `HashSet<BlockPos>`，并用独立 Java 参考实现随机对拍 Rust 功率求解器；
 - `limitSkipped`：被链式上限丢弃的更新数；
 - `maxDepth`：调度栈最大深度；
 - `sections`：已镜像的 16³ section 数；

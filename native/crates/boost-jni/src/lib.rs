@@ -6,6 +6,7 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 
+use crythst_boost_core::wire::{source_order, Cell, WireGrid};
 use crythst_boost_core::{
     Engine, RawRecord, SectionMask, Stats, TickIndex, RECORD_BYTES, RECORD_FIELDS,
 };
@@ -550,6 +551,106 @@ pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_t
             Some(index) => index.len() as jint,
             None => JNI_ERR,
         }
+    }));
+    result.unwrap_or(JNI_ERR)
+}
+
+// ---------------------------------------------------------------------------
+// Redstone-wire helpers
+// ---------------------------------------------------------------------------
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_wireSourceOrder(
+    env: JNIEnv,
+    _class: JClass,
+    packed_pos: jlong,
+) -> jni::sys::jlongArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let order = source_order(packed_pos);
+        let Ok(array) = env.new_long_array(7) else {
+            return std::ptr::null_mut();
+        };
+        if env.set_long_array_region(&array, 0, &order).is_err() {
+            return std::ptr::null_mut();
+        }
+        array.into_raw()
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_wireSolve(
+    env: JNIEnv,
+    _class: JClass,
+    input: JByteBuffer,
+    output: JByteBuffer,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+        let input_capacity = env.get_direct_buffer_capacity(&input).unwrap_or(0);
+        if input_capacity < 64 {
+            return JNI_ERR;
+        }
+        let input_ptr = match env.get_direct_buffer_address(&input) {
+            Ok(ptr) => ptr,
+            Err(_) => return JNI_ERR,
+        };
+        let read_i64 = |offset: usize| -> i64 {
+            let mut bytes = [0u8; 8];
+            ptr::copy_nonoverlapping(input_ptr.add(offset), bytes.as_mut_ptr(), 8);
+            i64::from_ne_bytes(bytes)
+        };
+        let min_x = read_i64(0) as i32;
+        let min_y = read_i64(8) as i32;
+        let min_z = read_i64(16) as i32;
+        let size_x = read_i64(24) as usize;
+        let size_y = read_i64(32) as usize;
+        let size_z = read_i64(40) as usize;
+        let cell_count = read_i64(48) as usize;
+        if size_x == 0 || size_y == 0 || size_z == 0 {
+            return JNI_ERR;
+        }
+        if cell_count != size_x.saturating_mul(size_y).saturating_mul(size_z) {
+            return JNI_ERR;
+        }
+        let needed = 64 + cell_count.saturating_mul(4);
+        if input_capacity < needed {
+            return JNI_ERR;
+        }
+        let output_capacity = env.get_direct_buffer_capacity(&output).unwrap_or(0);
+        if output_capacity < cell_count {
+            return JNI_ERR;
+        }
+        let output_ptr = match env.get_direct_buffer_address(&output) {
+            Ok(ptr) => ptr,
+            Err(_) => return JNI_ERR,
+        };
+
+        let mut cells = Vec::with_capacity(cell_count);
+        for index in 0..cell_count {
+            let base = input_ptr.add(64 + index * 4);
+            let kind = *base;
+            let block_signal = *base.add(1);
+            let power = *base.add(2);
+            cells.push(Cell {
+                kind,
+                block_signal,
+                power,
+            });
+        }
+        let mut grid = WireGrid {
+            min_x,
+            min_y,
+            min_z,
+            size_x,
+            size_y,
+            size_z,
+            cells,
+        };
+        grid.solve();
+        for (index, cell) in grid.cells.iter().enumerate() {
+            *output_ptr.add(index) = cell.power;
+        }
+        cell_count as jint
     }));
     result.unwrap_or(JNI_ERR)
 }
