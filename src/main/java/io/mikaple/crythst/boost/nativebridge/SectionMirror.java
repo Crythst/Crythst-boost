@@ -49,9 +49,19 @@ public final class SectionMirror {
 
     /** Ensures the six neighbours of a multi-neighbour update are mirrored. */
     public void ensureAround(BlockPos pos) {
-        ensure(pos);
+        int x = pos.getX();
+        int y = pos.getY();
+        int z = pos.getZ();
+        ensure(SectionPos.blockToSectionCoord(x),
+                SectionPos.blockToSectionCoord(y),
+                SectionPos.blockToSectionCoord(z));
+        // Avoid six BlockPos allocations on the hot path. Adjusting the block
+        // coordinate and converting to a section coordinate is equivalent to
+        // `pos.relative(direction)`.
         for (Direction direction : NeighborUpdater.UPDATE_ORDER) {
-            ensure(pos.relative(direction));
+            ensure(SectionPos.blockToSectionCoord(x + direction.getStepX()),
+                    SectionPos.blockToSectionCoord(y + direction.getStepY()),
+                    SectionPos.blockToSectionCoord(z + direction.getStepZ()));
         }
     }
 
