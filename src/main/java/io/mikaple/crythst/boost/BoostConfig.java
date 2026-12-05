@@ -177,6 +177,14 @@ public final class BoostConfig {
      * blocks. Players are never culled. 0 keeps vanilla name-tag rendering.
      */
     public int clientNameTagMaxDistance = 48;
+    /**
+     * Experimental Vulkan-only path: move the GUI/HUD text glyph position
+     * transform from the CPU into an in-place GPU compute pass over the staged
+     * GUI vertex buffer. Requires the RenderPearl Vulkan backend. It is
+     * blocking per frame (the upload is submitted and both queues are waited
+     * on) and is disabled on OpenGL and all other backends. Default false.
+     */
+    public boolean clientTextGpuTransform = false;
 
     public static BoostConfig get() {
         return instance;

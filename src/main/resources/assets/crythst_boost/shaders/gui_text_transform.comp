@@ -1,0 +1,38 @@
+#version 450 core
+
+// Experimental GUI/HUD text transform.
+//
+// The engine's staged GUI vertex buffer contains POSITION_TEX_COLOR vertices.
+// While capturing glyphs we wrote local-space positions (identity pose). This
+// shader applies the captured pose matrix in place, one vertex per invocation.
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 0) buffer Vertices {
+    float data[];
+} vertices;
+
+layout(push_constant) uniform Params {
+    mat4 transform;
+    uint firstFloat;
+    uint vertexCount;
+    uint strideFloats;
+} params;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= params.vertexCount) {
+        return;
+    }
+
+    uint base = params.firstFloat + index * params.strideFloats;
+    vec4 position = vec4(
+        vertices.data[base],
+        vertices.data[base + 1u],
+        vertices.data[base + 2u],
+        1.0
+    );
+    vec4 transformed = params.transform * position;
+    vertices.data[base] = transformed.x;
+    vertices.data[base + 1u] = transformed.y;
+    vertices.data[base + 2u] = transformed.z;
+}

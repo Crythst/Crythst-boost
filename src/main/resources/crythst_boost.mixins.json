@@ -20,10 +20,15 @@
     "client.EntityRendererMixin",
     "client.FontSetMixin",
     "client.FrontendGpuDeviceAccessor",
+    "client.GlyphRenderStateMixin",
+    "client.GuiRendererTextGpuMixin",
     "client.GuiTextRenderStateMixin",
     "client.LevelBlockEntityTickMixin",
     "client.LevelExtractorMixin",
-    "client.TextFeatureRendererMixin"
+    "client.StagedVertexBufferAccessor",
+    "client.StagedVertexBufferDrawAccessor",
+    "client.TextFeatureRendererMixin",
+    "client.VulkanConstMixin"
   ],
   "injectors": {
     "defaultRequire": 1
