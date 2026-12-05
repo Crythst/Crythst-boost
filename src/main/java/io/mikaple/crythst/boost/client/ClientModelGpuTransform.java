@@ -57,9 +57,6 @@ public final class ClientModelGpuTransform {
             new IdentityHashMap<>();
     private static final List<ClientGpuRangeTransform.Run> RUNS = new ArrayList<>();
 
-    private static final PoseStack IDENTITY_STACK = new PoseStack();
-    private static final PoseStack.Pose IDENTITY_POSE = IDENTITY_STACK.last();
-
     private static StagedVertexBuffer.Draw currentDraw;
     private static boolean frameActive;
     private static boolean capturing;
@@ -210,7 +207,10 @@ public final class ClientModelGpuTransform {
         }
 
         CountingConsumer counting = new CountingConsumer(buffer);
-        counting.putBakedQuad(IDENTITY_POSE, quad, instance);
+        // The GPU pass applies the pose, so emit root-local vertices. The
+        // block-quad fast path skips the identity matrix multiply and the two
+        // temporary JOML vectors that putBakedQuad allocates per vertex.
+        counting.putBlockBakedQuad(0.0F, 0.0F, 0.0F, quad, instance);
         if (counting.count == 0) {
             return;
         }
@@ -316,6 +316,15 @@ public final class ClientModelGpuTransform {
             count++;
             delegate.addVertex(x, y, z);
             return this;
+        }
+
+        @Override
+        public void addVertex(float x, float y, float z, int color, float u, float v,
+                              int overlayCoords, int lightCoords,
+                              float nx, float ny, float nz) {
+            count++;
+            delegate.addVertex(x, y, z, color, u, v, overlayCoords, lightCoords,
+                    nx, ny, nz);
         }
 
         @Override

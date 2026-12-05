@@ -176,6 +176,15 @@ public final class ClientWorldTextGpuTransform {
         }
 
         @Override
+        public void addVertex(float x, float y, float z, int color, float u, float v,
+                              int overlayCoords, int lightCoords,
+                              float nx, float ny, float nz) {
+            count++;
+            delegate.addVertex(x, y, z, color, u, v, overlayCoords, lightCoords,
+                    nx, ny, nz);
+        }
+
+        @Override
         public VertexConsumer setColor(int r, int g, int b, int a) {
             delegate.setColor(r, g, b, a);
             return this;

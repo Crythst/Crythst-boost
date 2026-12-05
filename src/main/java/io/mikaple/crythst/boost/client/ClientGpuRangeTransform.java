@@ -48,7 +48,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.lwjgl.vulkan.VK10.*;
 
@@ -167,10 +169,6 @@ public final class ClientGpuRangeTransform {
                 ? vulkanDevice.computeQueue().queueFamilyIndex()
                 : graphicsQueueFamily;
 
-        long descriptorSetLayout = VK_NULL_HANDLE;
-        long pipelineLayout = VK_NULL_HANDLE;
-        long shaderModule = VK_NULL_HANDLE;
-        long pipeline = VK_NULL_HANDLE;
         long descriptorPool = VK_NULL_HANDLE;
         long commandPool = VK_NULL_HANDLE;
         long computeFence = VK_NULL_HANDLE;
@@ -180,59 +178,17 @@ public final class ClientGpuRangeTransform {
 
         try {
             try (MemoryStack stack = MemoryStack.stackPush()) {
-                VkDescriptorSetLayoutBinding.Buffer binding =
-                        VkDescriptorSetLayoutBinding.calloc(1, stack);
-                binding.get(0)
-                        .binding(0)
-                        .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                        .descriptorCount(1)
-                        .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
-                VkDescriptorSetLayoutCreateInfo layoutInfo =
-                        VkDescriptorSetLayoutCreateInfo.calloc(stack)
-                                .sType(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO)
-                                .pBindings(binding);
                 LongBuffer handle = stack.mallocLong(1);
-                check(vkCreateDescriptorSetLayout(device, layoutInfo, null, handle),
-                        "vkCreateDescriptorSetLayout");
-                descriptorSetLayout = handle.get(0);
-
-                VkPushConstantRange.Buffer pushRange = VkPushConstantRange.calloc(1, stack);
-                pushRange.get(0)
-                        .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                        .offset(0)
-                        .size(PUSH_CONSTANT_SIZE);
-                VkPipelineLayoutCreateInfo pipelineLayoutInfo =
-                        VkPipelineLayoutCreateInfo.calloc(stack)
-                                .sType(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO)
-                                .pSetLayouts(stack.longs(descriptorSetLayout))
-                                .pPushConstantRanges(pushRange);
-                check(vkCreatePipelineLayout(device, pipelineLayoutInfo, null, handle),
-                        "vkCreatePipelineLayout");
-                pipelineLayout = handle.get(0);
-
-                byte[] spirv = readSpirv(spirvResource);
-                VkShaderModuleCreateInfo moduleInfo = VkShaderModuleCreateInfo.calloc(stack)
-                        .sType(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO)
-                        .pCode(stack.bytes(spirv));
-                check(vkCreateShaderModule(device, moduleInfo, null, handle),
-                        "vkCreateShaderModule");
-                shaderModule = handle.get(0);
-
-                VkPipelineShaderStageCreateInfo stage =
-                        VkPipelineShaderStageCreateInfo.calloc(stack)
-                                .sType(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO)
-                                .stage(VK_SHADER_STAGE_COMPUTE_BIT)
-                                .module(shaderModule)
-                                .pName(stack.UTF8("main"));
-                VkComputePipelineCreateInfo.Buffer pipelineInfo =
-                        VkComputePipelineCreateInfo.calloc(1, stack);
-                pipelineInfo.get(0)
-                        .sType(VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO)
-                        .stage(stage)
-                        .layout(pipelineLayout);
-                check(vkCreateComputePipelines(device, VK_NULL_HANDLE, pipelineInfo, null,
-                        handle), "vkCreateComputePipelines");
-                pipeline = handle.get(0);
+                PipelineCache pipelineCache;
+                try {
+                    pipelineCache = pipelineCache(device, spirvResource, stack, handle);
+                } catch (Throwable t) {
+                    throw new IllegalStateException(
+                            "could not create Vulkan transform pipeline", t);
+                }
+                long descriptorSetLayout = pipelineCache.descriptorSetLayout;
+                long pipelineLayout = pipelineCache.pipelineLayout;
+                long pipeline = pipelineCache.pipeline;
 
                 VkDescriptorPoolSize.Buffer poolSize = VkDescriptorPoolSize.calloc(1, stack);
                 poolSize.get(0)
@@ -457,18 +413,106 @@ public final class ClientGpuRangeTransform {
             if (descriptorPool != VK_NULL_HANDLE) {
                 vkDestroyDescriptorPool(device, descriptorPool, null);
             }
+        }
+    }
+
+    private record PipelineCache(long descriptorSetLayout, long pipelineLayout,
+                                 long shaderModule, long pipeline) {
+    }
+
+    private static final Map<Long, Map<String, PipelineCache>> PIPELINE_CACHES =
+            new HashMap<>();
+
+    private static PipelineCache pipelineCache(VkDevice device, String resource,
+                                               MemoryStack stack, LongBuffer handle) {
+        long deviceHandle = device.address();
+        Map<String, PipelineCache> perDevice = PIPELINE_CACHES.get(deviceHandle);
+        if (perDevice != null) {
+            PipelineCache cached = perDevice.get(resource);
+            if (cached != null) {
+                return cached;
+            }
+        } else {
+            perDevice = new HashMap<>();
+            PIPELINE_CACHES.put(deviceHandle, perDevice);
+        }
+
+        long descriptorSetLayout = VK_NULL_HANDLE;
+        long pipelineLayout = VK_NULL_HANDLE;
+        long shaderModule = VK_NULL_HANDLE;
+        long pipeline = VK_NULL_HANDLE;
+        try {
+            VkDescriptorSetLayoutBinding.Buffer binding =
+                    VkDescriptorSetLayoutBinding.calloc(1, stack);
+            binding.get(0)
+                    .binding(0)
+                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                    .descriptorCount(1)
+                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+            VkDescriptorSetLayoutCreateInfo layoutInfo =
+                    VkDescriptorSetLayoutCreateInfo.calloc(stack)
+                            .sType(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO)
+                            .pBindings(binding);
+            check(vkCreateDescriptorSetLayout(device, layoutInfo, null, handle),
+                    "vkCreateDescriptorSetLayout");
+            descriptorSetLayout = handle.get(0);
+
+            VkPushConstantRange.Buffer pushRange = VkPushConstantRange.calloc(1, stack);
+            pushRange.get(0)
+                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
+                    .offset(0)
+                    .size(PUSH_CONSTANT_SIZE);
+            VkPipelineLayoutCreateInfo pipelineLayoutInfo =
+                    VkPipelineLayoutCreateInfo.calloc(stack)
+                            .sType(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO)
+                            .pSetLayouts(stack.longs(descriptorSetLayout))
+                            .pPushConstantRanges(pushRange);
+            check(vkCreatePipelineLayout(device, pipelineLayoutInfo, null, handle),
+                    "vkCreatePipelineLayout");
+            pipelineLayout = handle.get(0);
+
+            byte[] spirv = readSpirv(resource);
+            VkShaderModuleCreateInfo moduleInfo = VkShaderModuleCreateInfo.calloc(stack)
+                    .sType(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO)
+                    .pCode(stack.bytes(spirv));
+            check(vkCreateShaderModule(device, moduleInfo, null, handle),
+                    "vkCreateShaderModule");
+            shaderModule = handle.get(0);
+
+            VkPipelineShaderStageCreateInfo stage =
+                    VkPipelineShaderStageCreateInfo.calloc(stack)
+                            .sType(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO)
+                            .stage(VK_SHADER_STAGE_COMPUTE_BIT)
+                            .module(shaderModule)
+                            .pName(stack.UTF8("main"));
+            VkComputePipelineCreateInfo.Buffer pipelineInfo =
+                    VkComputePipelineCreateInfo.calloc(1, stack);
+            pipelineInfo.get(0)
+                    .sType(VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO)
+                    .stage(stage)
+                    .layout(pipelineLayout);
+            check(vkCreateComputePipelines(device, VK_NULL_HANDLE, pipelineInfo, null,
+                    handle), "vkCreateComputePipelines");
+            pipeline = handle.get(0);
+
+            PipelineCache cache = new PipelineCache(descriptorSetLayout, pipelineLayout,
+                    shaderModule, pipeline);
+            perDevice.put(resource, cache);
+            return cache;
+        } catch (Throwable t) {
             if (pipeline != VK_NULL_HANDLE) {
                 vkDestroyPipeline(device, pipeline, null);
-            }
-            if (pipelineLayout != VK_NULL_HANDLE) {
-                vkDestroyPipelineLayout(device, pipelineLayout, null);
             }
             if (shaderModule != VK_NULL_HANDLE) {
                 vkDestroyShaderModule(device, shaderModule, null);
             }
+            if (pipelineLayout != VK_NULL_HANDLE) {
+                vkDestroyPipelineLayout(device, pipelineLayout, null);
+            }
             if (descriptorSetLayout != VK_NULL_HANDLE) {
                 vkDestroyDescriptorSetLayout(device, descriptorSetLayout, null);
             }
+            throw t;
         }
     }
 

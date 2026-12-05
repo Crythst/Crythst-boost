@@ -198,7 +198,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `clientSignMaxDistance` | 告示牌/悬挂告示牌专用距离上限；`0` 不额外限制（默认 0） |
 | `clientSignMaxCount` | 每帧最多提交的告示牌数量，超出时保留离相机最近的；`0` 关闭（默认 1024） |
 | `clientTextGpuTransform` | 实验：Vulkan-only，把 HUD/界面文本和告示牌等世界文本 glyph 的位置矩阵从 CPU 移到 GPU compute，在 staged vertex buffer 上原地变换；每帧阻塞同步，OpenGL/其他后端自动回退 vanilla，默认开启 |
-| `clientModelGpuTransform` | 实验：Vulkan-only，把 `ModelFeatureRenderer` 提交的世界模型（实体和部分模型类方块实体）位置矩阵从 CPU 移到 GPU compute，在 staged world vertex buffer 上原地变换；当前只变换位置、不保证法线，覆盖 `ModelFeatureRenderer` 和 `BlockModelFeatureRenderer`，不覆盖自定义方块实体几何；每帧阻塞同步；排序型半透明 draw 会自动回退 CPU，默认开启 |
+| `clientModelGpuTransform` | 实验：Vulkan-only，把 `ModelFeatureRenderer` 和 `BlockModelFeatureRenderer` 提交的世界模型位置矩阵从 CPU 移到 GPU compute，在 staged world vertex buffer 上原地变换；当前只变换位置、不保证法线，不覆盖自定义方块实体几何和地形区块里的告示牌板子；pipeline 链跨帧缓存，descriptor/command pool 仍按帧创建；排序型半透明 draw 会自动回退 CPU，默认开启 |
 
 文本缓存使用不可变内容快照（每个 glyph 的 codepoint、Style 和位置）作为 key，而不是 `FormattedCharSequence` 对象身份，因此可变组件内容变化后不会命中旧布局。单条文本最多缓存 1024 个 glyph，超长或 `obfuscated` 文本直接走 vanilla；字体 provider 变化（Force Unicode/日语选项）、资源包重载和断开连接时都会清空缓存。由于每次调用需要遍历一次文本生成/比较快照，长文本会多一次 O(glyphs) 成本；单条超长文本不缓存。
 
@@ -214,7 +214,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 - 重复文本的 `Font.prepareText` 布局/字形列表缓存；
 - 远处实体 name tag 的距离剔除（玩家除外）；
 - 实验性 Vulkan GUI/HUD 文本 GPU 变换（`clientTextGpuTransform`，默认开）；
-- 实验性 Vulkan 世界模型 GPU 变换（`clientModelGpuTransform`，默认开，仅 `ModelFeatureRenderer`）。
+- 实验性 Vulkan 世界模型 GPU 变换（`clientModelGpuTransform`，默认开，覆盖 `ModelFeatureRenderer` 和 `BlockModelFeatureRenderer`）。
 
 信标光束、末地传送门等全局渲染实体默认保持 vanilla；玩家、玩家载具和乘客不会被实体剔除。详见 [docs/CLIENT.md](docs/CLIENT.md)。
 

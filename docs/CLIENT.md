@@ -90,14 +90,14 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 
 代价：每次命中仍需要 O(glyphs) 生成并比较快照（不使用只靠 hash 的 key，避免碰撞返回错误文本）。这比完整的 glyph 查找/`TextRenderable` 创建/bounds 计算便宜，但超长文本不会进入缓存。
 
-注意：这是布局/glyph 列表缓存，不是把 glyph 顶点变换搬到 GPU。可选的 `clientTextGpuTransform` 已经在 Vulkan 上把 GUI/HUD 文本的矩阵变换移到 GPU，但它仍是单帧阻塞的实验路径，详见下一节。
+注意：这是布局/glyph 列表缓存，不是把 glyph 顶点变换搬到 GPU。可选的 `clientTextGpuTransform` 已经在 Vulkan 上把 GUI/HUD 文本和 `TextFeatureRenderer` 世界文本的矩阵变换移到 GPU，但它仍是单帧阻塞的实验路径，详见下一节。
 
 ## GUI/HUD 文本 GPU 变换（实验，Vulkan-only）
 
 `clientTextGpuTransform` 默认为 `true`。关闭后恢复 CPU pose；开启后处理 GUI/HUD 文本和告示牌/地图/文本展示等 world text：
 
-- 只拦截 `GuiRenderer` 中 `RenderPipelines.GUI_TEXT` 和 `GUI_TEXT_GRAYSCALE`；
-- 不处理世界文本 `TextFeatureRenderer`，世界文本仍然完全走 vanilla；
+- GUI/HUD 部分只拦截 `GuiRenderer` 中 `RenderPipelines.GUI_TEXT` 和 `GUI_TEXT_GRAYSCALE`；
+- 世界文本部分拦截 `TextFeatureRenderer$GlyphRenderer.acceptRenderable`，覆盖告示牌、悬挂告示牌、地图和文本展示；
 - 只在 RenderPearl 的 Vulkan 后端生效；OpenGL 或其他后端在 `beginElement` 阶段就判定为不支持，继续使用 vanilla 的 CPU 矩阵路径；
 - 关闭、后端不支持、GPU 资源创建失败或运行时异常时都回退 vanilla，不会尝试部分变换。
 
@@ -112,23 +112,23 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 1. 通过 accessor 取得 `StagedVertexBuffer.currentVertexBuffer`，要求它是 `VulkanGpuBuffer`；
 2. 校验顶点格式为 `POSITION_TEX_COLOR`、Position 偏移为 0、stride 是 4 字节的整数倍；
 3. 先调用一次 `RenderSystem.getDevice().createCommandEncoder().submit()`，把引擎尚未提交的 upload copy 推入 graphics queue；
-4. 用自建的 compute pipeline、descriptor pool、command pool、fence 和 semaphore 在 compute queue 上执行 `gui_text_transform.spv`；
+4. 用 compute pipeline、descriptor pool、command pool、fence 和 semaphore 在 compute queue 上执行对应 SPIR-V；
 5. 用 push constants 传入 `mat4 transform`、`firstFloat`、`vertexCount`、`strideFloats`，SSBO binding 0 直接绑定引擎 vertex buffer；
 6. dispatch 后做 `SHADER_WRITE -> VERTEX_INPUT` barrier，并通过 semaphore 在 graphics queue 上建立跨队列可见性；
-7. 每帧等待 compute/graphics fence，然后销毁本帧创建的 Vulkan 对象。
+7. 每帧等待 compute/graphics fence；descriptor/command pool、fence 和 semaphore 仍按帧创建，但 compute pipeline、pipeline layout、shader module 和 descriptor set layout 会按（设备 + SPIR-V 资源）缓存复用，避免每帧重新编译 pipeline。
 
 同步和代价：
 
 - 为了让 compute 读到已 upload 的顶点，必须提前提交引擎 command encoder；这会把当前帧的世界/GUI upload 提前 flush；
 - compute dispatch 和 graphics barrier 都在当前帧同步等待，因此这是一个明确的阻塞实验路径，帧时间会明显增加；
-- compute pipeline、descriptor/command pool 等按 apply 创建和销毁，没有做缓存，后续可以优化；
+- compute pipeline 已按设备和 shader 缓存；descriptor/command pool、fence、semaphore 仍按帧创建，后续可以继续复用；
 - 为了让引擎 vertex buffer 可以作为 storage buffer 绑定，Vulkan 后端创建所有 `USAGE_VERTEX` buffer 时会额外带上 `VK_BUFFER_USAGE_STORAGE_BUFFER_BIT`；这不改变 RenderPearl 的 usage 语义，也不影响 OpenGL。
 
 风险：
 
 - 该路径绕过了 RenderPearl 的公开 compute API，直接使用 `VkDevice`/queue，必须保持默认关闭并单独验证；
 - 如果 GPU 资源创建或 dispatch 失败，当前帧已经用单位矩阵写入的文本可能位置错误；helper 会记录错误并对当前设备关闭该路径，下一帧恢复 vanilla；
-- 这是 GUI/HUD 文本 pilot，不是完整的 glyph 批处理，也没有覆盖世界文本、实体文本或第三方自定义 GUI pipeline。
+- 这不是完整的 glyph 批处理；GUI/HUD、世界文本和实体文本仍按 submit 逐个采集，第三方自定义 GUI pipeline 不在覆盖范围内。
 
 建议只在开发环境、Vulkan 后端下短时间开启对比，不要作为默认配置。
 
@@ -146,9 +146,13 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
   `RGB32_FLOAT`、offset/stride 4 字节对齐的格式；不满足的 draw 回退 vanilla；
 - 只变换位置，**法线尚未变换**；旋转实体的光照可能不正确；
 - 带 sheeted decal pose 的 run 保留 vanilla 世界坐标，避免 decal UV 错误；
-- 覆盖 `ModelFeatureRenderer` 和 `BlockModelFeatureRenderer`；不覆盖直接写 `VertexConsumer` 的自定义方块实体几何。
+- 覆盖 `ModelFeatureRenderer` 和 `BlockModelFeatureRenderer`；
+- `BlockModelFeatureRenderer` 的 quad 列表按 `BlockStateModelPart` 缓存并复用，避免每帧为每个实例重新遍历方向/null quad 列表；
+- 不覆盖直接写 `VertexConsumer` 的自定义方块实体几何；
+- **不覆盖地形区块里的告示牌板子**：告示牌板子属于 chunk block model，由区块网格渲染，不走 `BlockModelFeatureRenderer`。本路径只覆盖告示牌文字。
 
-该路径与 GUI 文本路径一样是每帧阻塞的实验实现；资源创建、同步和失败回退细节见
+该路径与 GUI 文本路径一样是每帧阻塞的实验实现；pipeline 链已跨帧缓存，descriptor/
+command pool 等仍按帧创建。同步和失败回退细节见
 [docs/WORLD-MODEL-GPU-INTEGRATION.md](WORLD-MODEL-GPU-INTEGRATION.md)。
 
 ## Name tag 距离剔除

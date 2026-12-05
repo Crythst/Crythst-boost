@@ -3,9 +3,10 @@ package io.mikaple.crythst.boost.mixin.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.mikaple.crythst.boost.client.ClientBlockModelQuadCache;
 import io.mikaple.crythst.boost.client.ClientModelGpuTransform;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.feature.BlockModelFeatureRenderer;
-import net.minecraft.client.resources.model.geometry.BakedQuad;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -25,16 +26,22 @@ public abstract class BlockModelFeatureRendererGpuMixin {
         ClientModelGpuTransform.endBlockGroup();
     }
 
-    @Redirect(method = "putQuad",
+    @Redirect(method = "buildGroup",
             at = @At(value = "INVOKE",
-                    target = "Lcom/mojang/blaze3d/vertex/VertexConsumer;putBakedQuad("
+                    target = "Lnet/minecraft/client/renderer/feature/BlockModelFeatureRenderer;"
+                            + "putPartQuads("
+                            + "Lnet/minecraft/client/renderer/block/dispatch/BlockStateModelPart;"
                             + "Lcom/mojang/blaze3d/vertex/PoseStack$Pose;"
-                            + "Lnet/minecraft/client/resources/model/geometry/BakedQuad;"
-                            + "Lcom/mojang/blaze3d/vertex/QuadInstance;)V"))
-    private static void crythstboost$captureBlockQuad(VertexConsumer buffer,
-                                                      PoseStack.Pose pose,
-                                                      BakedQuad quad,
-                                                      QuadInstance instance) {
-        ClientModelGpuTransform.captureBlockQuad(buffer, pose, quad, instance);
+                            + "Lcom/mojang/blaze3d/vertex/QuadInstance;"
+                            + "I[I"
+                            + "Lcom/mojang/blaze3d/vertex/VertexConsumer;)V"))
+    private static void crythstboost$putPartQuads(BlockStateModelPart part,
+                                                   PoseStack.Pose pose,
+                                                   QuadInstance instance,
+                                                   int baseTintColor,
+                                                   int[] tintLayers,
+                                                   VertexConsumer buffer) {
+        ClientBlockModelQuadCache.putPart(part, pose, instance, baseTintColor,
+                tintLayers, buffer);
     }
 }
