@@ -146,7 +146,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
   `RGB32_FLOAT`、offset/stride 4 字节对齐的格式；不满足的 draw 回退 vanilla；
 - 只变换位置，**法线尚未变换**；旋转实体的光照可能不正确；
 - 带 sheeted decal pose 的 run 保留 vanilla 世界坐标，避免 decal UV 错误；
-- 不覆盖 `BlockModelFeatureRenderer`、自定义方块实体几何和世界文本。
+- 覆盖 `ModelFeatureRenderer` 和 `BlockModelFeatureRenderer`；不覆盖直接写 `VertexConsumer` 的自定义方块实体几何。
 
 该路径与 GUI 文本路径一样是每帧阻塞的实验实现；资源创建、同步和失败回退细节见
 [docs/WORLD-MODEL-GPU-INTEGRATION.md](WORLD-MODEL-GPU-INTEGRATION.md)。
@@ -156,7 +156,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 `EntityRenderer.submitNameDisplay` 在每帧提交 name tag 前检查 `EntityRenderState.distanceToCameraSq`（vanilla 提取 render state 时已计算）：
 
 - `clientNameTagMaxDistance`：默认 48，单位方块；`0` 完全保持 vanilla；
-- `clientSignMaxDistance`：告示牌专用距离上限，默认 32；设为 `0` 不额外限制；
+- `clientSignMaxDistance`：告示牌专用距离上限，默认 `0`（不额外限制）；可设为 32 等值主动裁剪远处告示牌；
 - 玩家和没有 `entityType` 的 render state 永不剔除；
 - 只跳过文本提交，不改动实体本体、名称或 vanilla 的 `shouldShowName` 规则。
 
@@ -184,7 +184,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
   "clientTextCacheSize": 2048,
   "clientTextCacheGlyphBudget": 32768,
   "clientNameTagMaxDistance": 48,
-  "clientSignMaxDistance": 32,
+  "clientSignMaxDistance": 0,
   "clientTextGpuTransform": true,
   "clientModelGpuTransform": true
 }
@@ -216,4 +216,4 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 - 资源包/模组自定义 renderer 仍然使用自己的 `shouldRender` 和 view distance；只有已知静态 vanilla renderer 会进入状态缓存；
 - 客户端 mixin 位于 `crythst_boost.mixins.json` 的 `client` 段，专用服务器不会加载；
 - `clientTextGpuTransform` 只支持 RenderPearl Vulkan 后端，OpenGL 及其他后端自动保持 vanilla；现在同时覆盖 GUI/HUD 和 `TextFeatureRenderer` 世界文本；
-- `clientModelGpuTransform` 同样只支持 RenderPearl Vulkan 后端，只覆盖 `ModelFeatureRenderer`，不改变 `BlockModelFeatureRenderer`、自定义方块实体几何或世界文本。
+- `clientModelGpuTransform` 只支持 RenderPearl Vulkan 后端，覆盖 `ModelFeatureRenderer` 和 `BlockModelFeatureRenderer`；不改变自定义方块实体几何。

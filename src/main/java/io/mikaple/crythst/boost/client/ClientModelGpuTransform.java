@@ -2,6 +2,8 @@ package io.mikaple.crythst.boost.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.QuadInstance;
+import com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
@@ -13,6 +15,7 @@ import io.mikaple.crythst.boost.mixin.client.FrontendGpuDeviceAccessor;
 import io.mikaple.crythst.boost.mixin.client.StagedVertexBufferDrawAccessor;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.renderer.StagedVertexBuffer;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
@@ -32,8 +35,8 @@ import java.util.Map;
  *
  * <p>This is deliberately narrow:</p>
  * <ul>
- *   <li>only {@code ModelFeatureRenderer} submissions; {@code
- *       BlockModelFeatureRenderer} and custom block-entity geometry are not
+ *   <li>covers {@code ModelFeatureRenderer} and {@code
+ *       BlockModelFeatureRenderer}; custom block-entity geometry is not
  *       covered;</li>
  *   <li>only position transforms. Normals are still built with the root-local
  *       pose, so rotation-dependent lighting is not correct yet;</li>
@@ -54,9 +57,13 @@ public final class ClientModelGpuTransform {
             new IdentityHashMap<>();
     private static final List<ClientGpuRangeTransform.Run> RUNS = new ArrayList<>();
 
+    private static final PoseStack IDENTITY_STACK = new PoseStack();
+    private static final PoseStack.Pose IDENTITY_POSE = IDENTITY_STACK.last();
+
     private static StagedVertexBuffer.Draw currentDraw;
     private static boolean frameActive;
     private static boolean capturing;
+    private static boolean blockCapturing;
     private static boolean skipCurrent;
     private static GpuDevice checkedDevice;
     private static boolean backendSupported;
@@ -80,9 +87,19 @@ public final class ClientModelGpuTransform {
 
     /** Called when the group has chosen/created the draw for this submission. */
     public static void setCurrentDraw(StagedVertexBuffer.Draw draw) {
-        if (capturing) {
+        if (capturing || blockCapturing) {
             currentDraw = draw;
         }
+    }
+
+    public static void beginBlockGroup() {
+        blockCapturing = frameActive && supported();
+        currentDraw = null;
+    }
+
+    public static void endBlockGroup() {
+        blockCapturing = false;
+        currentDraw = null;
     }
 
     /** Called after a model submission has been prepared. */
@@ -162,6 +179,47 @@ public final class ClientModelGpuTransform {
     }
 
     /**
+     * Captures one block-model quad. This covers sign boards, chests and other
+     * block-model submissions that do not go through {@code ModelFeatureRenderer}.
+     */
+    public static void captureBlockQuad(VertexConsumer buffer, PoseStack.Pose pose,
+                                        BakedQuad quad, QuadInstance instance) {
+        StagedVertexBuffer.Draw draw = currentDraw;
+        if (!blockCapturing || draw == null) {
+            buffer.putBakedQuad(pose, quad, instance);
+            return;
+        }
+
+        ClientGpuRangeTransform.Layout layout;
+        try {
+            layout = ClientGpuRangeTransform.layout(
+                    ((StagedVertexBufferDrawAccessor) (Object) draw).crythstboost$format());
+        } catch (Throwable t) {
+            layout = null;
+        }
+        int startVertex = DRAW_VERTEX_COUNTS.getOrDefault(draw, 0);
+        boolean sorted = ((StagedVertexBufferDrawAccessor) (Object) draw)
+                .crythstboost$quadSorting() != null;
+        if (layout == null || sorted || buffer instanceof SheetedDecalTextureGenerator) {
+            CountingConsumer fallback = new CountingConsumer(buffer);
+            fallback.putBakedQuad(pose, quad, instance);
+            if (fallback.count > 0) {
+                DRAW_VERTEX_COUNTS.put(draw, startVertex + fallback.count);
+            }
+            return;
+        }
+
+        CountingConsumer counting = new CountingConsumer(buffer);
+        counting.putBakedQuad(IDENTITY_POSE, quad, instance);
+        if (counting.count == 0) {
+            return;
+        }
+        DRAW_VERTEX_COUNTS.put(draw, startVertex + counting.count);
+        RUNS.add(new ClientGpuRangeTransform.Run(draw, startVertex, counting.count,
+                new Matrix4f(pose.pose())));
+    }
+
+    /**
      * Applies all recorded runs to the current staged world vertex buffer. Must
      * be called after {@code StagedVertexBuffer.upload()} and before feature
      * draws are executed.
@@ -232,6 +290,8 @@ public final class ClientModelGpuTransform {
     private static void clearFrame() {
         currentDraw = null;
         frameActive = false;
+        capturing = false;
+        blockCapturing = false;
         DRAW_VERTEX_COUNTS.clear();
         RUNS.clear();
     }

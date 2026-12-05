@@ -16,7 +16,7 @@
 
 不覆盖：
 
-- `BlockModelFeatureRenderer`（方块状态/烘焙模型）；
+- 
 - 自定义方块实体 renderer 自己直接写 `VertexConsumer` 的几何；
 - 世界文本 `TextFeatureRenderer`；
 - GUI/HUD 文本，仍由独立的 `clientTextGpuTransform` 路径处理；
@@ -81,7 +81,7 @@
 - **后端限制**：只在 RenderPearl Vulkan 后端生效；OpenGL 及其他后端完全保持
   vanilla。vertex buffer 需要作为 storage buffer 绑定，依赖该后端为
   `USAGE_VERTEX` buffer 附加 `STORAGE_BUFFER` usage。
-- **不是完整覆盖**：`BlockModelFeatureRenderer`、自定义方块实体几何和世界文本都
+- **不是完整覆盖**：自定义方块实体几何和世界文本都
   不在本路径内。
 
 建议只在开发环境、Vulkan 后端下短时间开启对比，不要作为默认配置。
