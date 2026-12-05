@@ -174,6 +174,11 @@ public final class BoostConfig {
      * them.
      */
     public boolean clientSkipStaticDisplayEntityTicks = true;
+    /**
+     * Reuse resolved block-display models while the block state is unchanged.
+     * Disable if a mod mutates display block models without replacing the state.
+     */
+    public boolean clientDisplayModelCache = true;
 
     /** Cache prepared text layout/glyph lists for repeated text submissions. */
     public boolean clientTextCache = true;

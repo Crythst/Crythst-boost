@@ -15,7 +15,9 @@
   "client": [
     "client.BlockEntityRenderDispatcherMixin",
     "client.BlockModelFeatureRendererGpuMixin",
+    "client.BlockDisplayRendererCacheMixin",
     "client.BlockEntityStateCacheMixin",
+    "client.BlockModelRenderStateSnapshotMixin",
     "client.ClientLevelEntityTickMixin",
     "client.DisplayTickStateAccessor",
     "client.EntityRenderDispatcherMixin",
