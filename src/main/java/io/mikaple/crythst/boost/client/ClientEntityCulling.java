@@ -72,11 +72,20 @@ public final class ClientEntityCulling {
         if (!(display instanceof DisplayTickStateAccessor state)) {
             return false;
         }
-        return !state.crythstboost$updateRenderState()
-                && !state.crythstboost$updateStartTick()
-                && !state.crythstboost$updateInterpolationDuration()
-                && state.crythstboost$activeInterpolationDuration() <= 0
-                && state.crythstboost$posRotInterpolationDuration() <= 0;
+        if (state.crythstboost$updateRenderState()
+                || state.crythstboost$updateStartTick()
+                || state.crythstboost$updateInterpolationDuration()) {
+            return false;
+        }
+        if (display.getInterpolation().hasActiveInterpolation()) {
+            return false;
+        }
+        int duration = state.crythstboost$activeInterpolationDuration();
+        if (duration > 0
+                && display.tickCount - state.crythstboost$interpolationStartTick() < duration) {
+            return false;
+        }
+        return true;
     }
 
     public static boolean shouldSkipTick(Entity entity) {

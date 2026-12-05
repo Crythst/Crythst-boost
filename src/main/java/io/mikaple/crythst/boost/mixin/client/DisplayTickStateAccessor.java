@@ -20,6 +20,9 @@ public interface DisplayTickStateAccessor {
     @Accessor("interpolationDuration")
     int crythstboost$activeInterpolationDuration();
 
+    @Accessor("interpolationStartClientTick")
+    long crythstboost$interpolationStartTick();
+
     @Invoker("getPosRotInterpolationDuration")
     int crythstboost$posRotInterpolationDuration();
 }
