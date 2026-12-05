@@ -50,7 +50,7 @@ public abstract class LevelExtractorMixin {
                                                  DeltaTracker deltaTracker,
                                                  LevelRenderState levelRenderState,
                                                  CallbackInfo ci) {
-        ClientDisplayEntityBudget.begin(this.level, camera,
+        ClientDisplayEntityBudget.begin(this.level, camera, frustum,
                 BoostConfig.get().clientDisplayEntityMaxCount);
     }
 

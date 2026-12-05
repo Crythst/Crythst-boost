@@ -2,6 +2,7 @@ package io.mikaple.crythst.boost.client;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -34,7 +35,7 @@ public final class ClientDisplayEntityBudget {
     private ClientDisplayEntityBudget() {
     }
 
-    public static void begin(ClientLevel level, Camera camera, int limit) {
+    public static void begin(ClientLevel level, Camera camera, Frustum frustum, int limit) {
         allowed = null;
         if (limit <= 0 || level == null) {
             return;
@@ -43,7 +44,12 @@ public final class ClientDisplayEntityBudget {
         PriorityQueue<Candidate> nearest =
                 new PriorityQueue<>(Math.max(1, limit + 1), FARTHEST_FIRST);
         for (Entity entity : level.entitiesForRendering()) {
-            if (!(entity instanceof Display)) {
+            if (!(entity instanceof Display display)) {
+                continue;
+            }
+            // Do not let off-screen displays consume the nearest-N budget.
+            if (frustum != null && display.affectedByCulling()
+                    && !frustum.isVisible(entity.getBoundingBox().inflate(1.0))) {
                 continue;
             }
             double distanceSqr = entity.position().distanceToSqr(cameraPos);
