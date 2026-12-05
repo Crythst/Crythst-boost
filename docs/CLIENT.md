@@ -150,6 +150,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 - `BlockModelFeatureRenderer` 的 quad 列表按 `BlockStateModelPart` 缓存并复用，避免每帧为每个实例重新遍历方向/null quad 列表；
 - 不覆盖直接写 `VertexConsumer` 的自定义方块实体几何；
 - **不覆盖地形区块里的告示牌板子**：告示牌板子属于 chunk block model，由区块网格渲染，不走 `BlockModelFeatureRenderer`。本路径只覆盖告示牌文字。
+- 距离/数量剔除只影响告示牌文字（方块实体）；即使文字被剔除，板子仍然由地形渲染。
 
 该路径与 GUI 文本路径一样是每帧阻塞的实验实现；pipeline 链已跨帧缓存，descriptor/
 command pool 等仍按帧创建。同步和失败回退细节见
@@ -161,7 +162,7 @@ command pool 等仍按帧创建。同步和失败回退细节见
 
 - `clientNameTagMaxDistance`：默认 48，单位方块；`0` 完全保持 vanilla；
 - `clientSignMaxDistance`：告示牌专用距离上限，默认 `0`（不额外限制）；可设为 32 等值主动裁剪远处告示牌；
-- `clientSignMaxCount`：每帧最多提交的告示牌数量，默认 `1024`；超出时保留最近相机的一批，`0` 关闭；
+- `clientSignMaxCount`：每帧最多提取/提交的告示牌文字数量，默认 `1024`；在 `extractVisibleBlockEntities` 之前按距离选出最近的一批，未入选的告示牌方块实体不会执行 `extractRenderState`；告示牌板子属于地形 chunk 网格，仍然全部显示；`0` 关闭限制（全部文字都提取，32768 个告示牌时 CPU 开销很大）；
 - 玩家和没有 `entityType` 的 render state 永不剔除；
 - 只跳过文本提交，不改动实体本体、名称或 vanilla 的 `shouldShowName` 规则。
 

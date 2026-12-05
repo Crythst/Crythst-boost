@@ -1,13 +1,16 @@
 package io.mikaple.crythst.boost.mixin.client;
 
 import io.mikaple.crythst.boost.BoostConfig;
+import io.mikaple.crythst.boost.client.ClientSignVisibilityBudget;
 import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.world.level.block.entity.BlockEntityTypes;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -28,6 +31,17 @@ import java.util.Set;
  */
 @Mixin(LevelExtractor.class)
 public abstract class LevelExtractorMixin {
+    @Shadow
+    private LevelRenderer levelRenderer;
+
+    @Inject(method = "extractVisibleBlockEntities", at = @At("HEAD"))
+    private void crythstboost$beginSignBudget(Camera camera, float partialTick,
+                                              LevelRenderState levelRenderState,
+                                              CallbackInfo ci) {
+        ClientSignVisibilityBudget.begin(camera, this.levelRenderer,
+                BoostConfig.get().clientSignMaxCount);
+    }
+
     @Inject(method = "extractVisibleBlockEntities", at = @At("RETURN"))
     private void crythstboost$batchBlockEntityStates(Camera camera, float partialTick,
                                                      LevelRenderState levelRenderState,
@@ -40,6 +54,7 @@ public abstract class LevelExtractorMixin {
         if (config.clientSignMaxCount > 0) {
             trimSigns(camera, levelRenderState, config.clientSignMaxCount);
         }
+        ClientSignVisibilityBudget.end();
     }
 
     private static void trimSigns(Camera camera, LevelRenderState levelRenderState, int limit) {

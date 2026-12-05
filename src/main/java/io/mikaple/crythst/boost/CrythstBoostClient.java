@@ -26,7 +26,7 @@ public final class CrythstBoostClient implements ClientModInitializer {
                         + "globalMaxDistance={}, beTickDistance={}, "
                         + "entityCulling={}, entityTickDistance={}, "
                         + "textCache={}, textCacheSize={}, textCacheGlyphBudget={}, "
-                        + "nameTagMaxDistance={}, signMaxDistance={}, "
+                        + "nameTagMaxDistance={}, signMaxDistance={}, signMaxCount={}, "
                         + "textGpuTransform={}, modelGpuTransform={}",
                 config.clientBlockEntityCulling,
                 config.clientBlockEntityMaxDistance,
@@ -42,6 +42,7 @@ public final class CrythstBoostClient implements ClientModInitializer {
                 config.clientTextCacheGlyphBudget,
                 config.clientNameTagMaxDistance,
                 config.clientSignMaxDistance,
+                config.clientSignMaxCount,
                 config.clientTextGpuTransform,
                 config.clientModelGpuTransform);
 
