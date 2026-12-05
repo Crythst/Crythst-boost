@@ -11,9 +11,9 @@ import org.slf4j.LoggerFactory;
 /**
  * Fabric entrypoint for Crythst Boost.
  *
- * <p>The mod is server-side only. The native engine is installed per
- * {@code ServerLevel}; if the native library is unavailable the vanilla
- * neighbour updater is left untouched.</p>
+ * <p>The native engine is installed per {@code ServerLevel}; if the native
+ * library is unavailable the vanilla neighbour updater is left untouched.
+ * Client-only mixins add optional block entity culling.</p>
  */
 public final class CrythstBoost implements ModInitializer {
     public static final String MOD_ID = "crythst_boost";

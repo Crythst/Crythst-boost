@@ -12,6 +12,10 @@
     "ServerLevelMixin",
     "ServerLevelTicksAccessor"
   ],
+  "client": [
+    "client.BlockEntityRenderDispatcherMixin",
+    "client.LevelBlockEntityTickMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

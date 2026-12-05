@@ -12,6 +12,9 @@
   "entrypoints": {
     "main": [
       "io.mikaple.crythst.boost.CrythstBoost"
+    ],
+    "client": [
+      "io.mikaple.crythst.boost.CrythstBoostClient"
     ]
   },
   "mixins": [

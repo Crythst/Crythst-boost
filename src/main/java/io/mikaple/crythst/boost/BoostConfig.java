@@ -98,6 +98,42 @@ public final class BoostConfig {
      */
     public boolean prewarmCrythstRegions = true;
 
+    // ------------------------------------------------------------------
+    // Client rendering
+    // ------------------------------------------------------------------
+
+    /**
+     * Client-side block entity culling. It runs in addition to vanilla section
+     * visibility and renderer view-distance checks.
+     */
+    public boolean clientBlockEntityCulling = true;
+    /**
+     * Hard cap for normal block entity extraction, in blocks. Renderers with a
+     * shorter vanilla view distance keep their shorter distance. 0 disables
+     * the cap. Lower values are more aggressive.
+     */
+    public int clientBlockEntityMaxDistance = 48;
+    /**
+     * Per-block-entity frustum culling. Sections are already frustum-culled,
+     * but this also removes block entities outside the frustum near section
+     * edges. A small safety margin is added for geometry that extends past the
+     * block cell.
+     */
+    public boolean clientBlockEntityFrustumCulling = true;
+    /**
+     * Optional cap for block entities that vanilla renders globally (beacon
+     * beams, end portals, ...). 0 keeps vanilla's per-renderer distance so
+     * these important long-range effects are untouched.
+     */
+    public int clientGlobalBlockEntityMaxDistance = 0;
+    /**
+     * Optional client block-entity tick distance. 0 keeps vanilla ticking.
+     * Positive values stop ticking block entities beyond this distance, which
+     * saves animation work in large storage areas but can make animations jump
+     * when they re-enter range.
+     */
+    public int clientBlockEntityTickDistance = 0;
+
     public static BoostConfig get() {
         return instance;
     }

@@ -56,6 +56,12 @@ loom {
                 vmArgs '-Dcrythstboost.autoTest=true'
             }
         }
+        client {
+            client()
+            name = 'Crythst Boost Client'
+            runDir = 'runs/client'
+            vmArgs '-Xms512m', '-Xmx2G'
+        }
     }
 }
 

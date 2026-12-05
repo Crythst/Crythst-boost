@@ -1,6 +1,6 @@
 # Crythst Boost
 
-**Crythst Boost** 是面向 **Minecraft / Fabric 26.3** 的服务端性能模组：把**方块更新的调度层**用 Rust 原生实现，同时保留原版方块行为回调。
+**Crythst Boost** 是面向 **Minecraft / Fabric 26.3** 的性能模组：服务端把**方块更新调度层**用 Rust 原生实现，客户端提供额外的方块实体剔除；两边都保留原版行为/渲染回退路径。
 
 - 模组 ID：`crythst_boost`
 - 包名：`io.mikaple.crythst.boost`
@@ -35,13 +35,14 @@ Crythst Boost 把这套调度搬进 Rust：
 - **更新顺序、层叠、方向顺序、链式上限**与 vanilla 一致；
 - **随机数顺序**与 vanilla 一致，包括 `MultiNeighborUpdate` 的延迟 `Orientation` 初始化；
 - **mod 方块行为**仍然走 Java，不需要为每个 mod 写 native 适配；
-- 大量红石/流体场景中，空气邻居更新不再产生 Java 调用。
+- 大量红石/流体场景中，空气邻居更新不再产生 Java 调用；
+- 客户端可对普通方块实体做距离/视锥剔除，并可选地跳过远处方块实体动画 tick。
 
 ## 不做什么（v0.1）
 
 以下子系统仍由 vanilla 负责，以保证微时序完全一致：
 
-- 方块实体 tick；
+- 方块实体 tick（可选客户端距离剔除，默认关闭）；
 - 随机刻；
 - 方块行为本身的 native 重写（红石线、比较器、活塞等仍调用 Java）。
 
@@ -133,7 +134,12 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "maxChainedUpdatesOverride": -1,
   "logEngineErrors": true,
   "debugStats": false,
-  "prewarmCrythstRegions": true
+  "prewarmCrythstRegions": true,
+  "clientBlockEntityCulling": true,
+  "clientBlockEntityMaxDistance": 48,
+  "clientBlockEntityFrustumCulling": true,
+  "clientGlobalBlockEntityMaxDistance": 0,
+  "clientBlockEntityTickDistance": 0
 }
 ```
 
@@ -154,6 +160,15 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `logEngineErrors` | native 失败时是否打印堆栈 |
 | `debugStats` | `/crythstboost status` 显示更多计数 |
 | `prewarmCrythstRegions` | Crythst 区域激活时预热 section 空气镜像 |
+| `clientBlockEntityCulling` | 客户端方块实体额外剔除总开关（默认开） |
+| `clientBlockEntityMaxDistance` | 普通方块实体硬距离上限，单位方块；`0` 关闭（默认 48） |
+| `clientBlockEntityFrustumCulling` | 普通方块实体逐实体视锥剔除（默认开，带 2 格安全边距） |
+| `clientGlobalBlockEntityMaxDistance` | 全局渲染方块实体（信标光束、末地传送门等）距离上限；`0` 保持 vanilla（默认 0） |
+| `clientBlockEntityTickDistance` | 可选：超过该距离不 tick 客户端方块实体；`0` 保持 vanilla（默认 0，可能造成动画跳变） |
+
+## 客户端方块实体剔除
+
+客户端额外提供普通方块实体的距离上限和逐实体视锥剔除；信标光束/末地传送门等全局渲染实体默认保持 vanilla。可选的 `clientBlockEntityTickDistance` 能跳过远处方块实体动画 tick，但因可能造成重新进入视野时动画跳变，默认关闭。详见 [docs/CLIENT.md](docs/CLIENT.md)。
 
 ## 命令
 
