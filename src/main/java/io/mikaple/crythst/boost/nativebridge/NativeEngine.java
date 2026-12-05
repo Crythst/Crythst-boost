@@ -130,6 +130,13 @@ public final class NativeEngine {
         }
     }
 
+    public int wireGraphEnqueueBatch(long[] positions, int count) {
+        if (failed || destroyed || handle == 0) {
+            return -1;
+        }
+        return NativeBridge.wireGraphEnqueueBatch(handle, positions, count);
+    }
+
     public int wireGraphDrain(ByteBuffer output, int capacity) {
         if (failed || destroyed || handle == 0) {
             return -1;

@@ -17,9 +17,23 @@ import net.minecraft.world.level.redstone.Orientation;
 public class NativeWireGraphEvaluator extends DefaultRedstoneWireEvaluator {
     /** Used by the random world test to force the vanilla path. */
     public static volatile boolean forceVanilla;
+    private static volatile NativeWireGraphEvaluator INSTANCE;
 
     public NativeWireGraphEvaluator(RedstoneWireBlock wireBlock) {
         super(wireBlock);
+        INSTANCE = this;
+    }
+
+    /** Called by WireGraphRuntime when the native graph cannot solve a wire. */
+    public static void fallback(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos) {
+        NativeWireGraphEvaluator evaluator = INSTANCE;
+        if (evaluator != null) {
+            evaluator.updateVanilla(level, pos);
+        }
+    }
+
+    private void updateVanilla(net.minecraft.world.level.Level level, BlockPos pos) {
+        super.updatePowerStrength(level, pos, level.getBlockState(pos), null, false);
     }
 
     @Override
@@ -40,10 +54,6 @@ public class NativeWireGraphEvaluator extends DefaultRedstoneWireEvaluator {
         for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.values()) {
             engine.sections().ensure(pos.relative(direction));
         }
-        if (engine.wireTargetFull(pos) < 0) {
-            super.updatePowerStrength(level, pos, state, orientation, skipShapeUpdates);
-            return;
-        }
-        engine.wireGraphEnqueue(pos);
+        WireGraphRuntime.enqueue(serverLevel, pos);
     }
 }

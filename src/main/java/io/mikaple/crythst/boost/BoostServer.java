@@ -190,5 +190,6 @@ public final class BoostServer {
         ENGINES.clear();
         NativeTickRegistry.shutdown();
         io.mikaple.crythst.boost.optimization.WireUpdateCache.shutdown();
+        io.mikaple.crythst.boost.optimization.WireGraphRuntime.shutdown();
     }
 }

@@ -227,6 +227,37 @@ pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_s
 }
 
 #[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_wireGraphEnqueueBatch(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    positions: JLongArray,
+    count: jint,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+        let Some(engine) = engine_mut(handle) else {
+            return JNI_ERR;
+        };
+        if count < 0 {
+            return JNI_ERR;
+        }
+        let length = env.get_array_length(&positions).unwrap_or(0);
+        if length < count {
+            return JNI_ERR;
+        }
+        let mut values = vec![0i64; count as usize];
+        if env.get_long_array_region(&positions, 0, &mut values).is_err() {
+            return JNI_ERR;
+        }
+        for value in values {
+            engine.wire_graph_enqueue(value);
+        }
+        JNI_OK
+    }));
+    result.unwrap_or(JNI_ERR)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_wireGraphEnqueue(
     _env: JNIEnv,
     _class: JClass,

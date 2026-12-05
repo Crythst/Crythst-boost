@@ -38,6 +38,8 @@ public final class NativeBridge {
 
     public static native void wireGraphEnqueue(long handle, long packedPos);
 
+    public static native int wireGraphEnqueueBatch(long handle, long[] positions, int count);
+
     public static native int wireGraphDrain(long handle, ByteBuffer output, int capacity);
 
     public static native int wireTargetPower(long handle, long packedPos, int blockSignal);
