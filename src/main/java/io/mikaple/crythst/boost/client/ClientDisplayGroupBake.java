@@ -319,6 +319,47 @@ public final class ClientDisplayGroupBake {
                     }
                 }
             }
+            int blockMembers = 0;
+            int itemMembers = 0;
+            int textMembers = 0;
+            int otherMembers = 0;
+            int blockWithParts = 0;
+            int blockSpecial = 0;
+            int blockBlend = 0;
+            int blockNotEntity = 0;
+            for (List<Map.Entry<Entity, DisplayEntityRenderState>> group : groups.values()) {
+                for (Map.Entry<Entity, DisplayEntityRenderState> entry : group) {
+                    Entity member = entry.getKey();
+                    if (member instanceof Display.BlockDisplay) {
+                        blockMembers++;
+                        DisplayEntityRenderState state = entry.getValue();
+                        if (state instanceof BlockDisplayEntityRenderState blockState
+                                && blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot) {
+                            if (snapshot.crythstboost$modelParts() != null
+                                    && !snapshot.crythstboost$modelParts().isEmpty()) {
+                                blockWithParts++;
+                            }
+                            if (snapshot.crythstboost$specialRenderer() != null) {
+                                blockSpecial++;
+                            }
+                            RenderType renderType = snapshot.crythstboost$renderType();
+                            if (renderType != null && renderType.hasBlending()) {
+                                blockBlend++;
+                            }
+                            if (renderType == null
+                                    || !renderType.format().equals(DefaultVertexFormat.ENTITY)) {
+                                blockNotEntity++;
+                            }
+                        }
+                    } else if (member instanceof Display.ItemDisplay) {
+                        itemMembers++;
+                    } else if (member instanceof Display.TextDisplay) {
+                        textMembers++;
+                    } else {
+                        otherMembers++;
+                    }
+                }
+            }
             int withMembers = 0;
             int maxEntries = 0;
             int totalEntries = 0;
@@ -381,6 +422,14 @@ public final class ClientDisplayGroupBake {
                     bakeable++;
                 }
             }
+            out.append("\n  types: block=").append(blockMembers)
+                    .append(" item=").append(itemMembers)
+                    .append(" text=").append(textMembers)
+                    .append(" other=").append(otherMembers)
+                    .append(" blocksWithParts=").append(blockWithParts)
+                    .append(" blocksSpecial=").append(blockSpecial)
+                    .append(" blocksBlend=").append(blockBlend)
+                    .append(" blocksNotEntity=").append(blockNotEntity);
             out.append("\n  summary: entries>1=").append(withMembers)
                     .append(" maxEntries=").append(maxEntries)
                     .append(" totalEntries=").append(totalEntries)
