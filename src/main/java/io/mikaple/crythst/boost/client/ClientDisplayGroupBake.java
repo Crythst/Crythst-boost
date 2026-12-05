@@ -422,6 +422,55 @@ public final class ClientDisplayGroupBake {
                     bakeable++;
                 }
             }
+            Map.Entry<Entity, List<Map.Entry<Entity, DisplayEntityRenderState>>> largest = null;
+            for (Map.Entry<Entity, List<Map.Entry<Entity, DisplayEntityRenderState>>> group
+                    : groups.entrySet()) {
+                if (largest == null || group.getValue().size() > largest.getValue().size()) {
+                    largest = group;
+                }
+            }
+            if (largest != null && largest.getValue().size() > 1) {
+                DisplayEntityRenderState largestRoot = STATES.get(largest.getKey());
+                out.append("\n  largest=").append(largest.getKey().getType())
+                        .append(" entries=").append(largest.getValue().size());
+                if (largestRoot != null) {
+                    out.append(" billboard=")
+                            .append(largestRoot.renderState != null
+                                    ? largestRoot.renderState.billboardConstraints() : null)
+                            .append(" progress=").append(largestRoot.interpolationProgress)
+                            .append(" static=").append(isStatic(largest.getKey(), largestRoot));
+                }
+                int shown = 0;
+                for (Map.Entry<Entity, DisplayEntityRenderState> entry : largest.getValue()) {
+                    if (shown++ >= 10) {
+                        break;
+                    }
+                    Entity member = entry.getKey();
+                    DisplayEntityRenderState state = entry.getValue();
+                    out.append("\n    big=").append(member.getType());
+                    if (member instanceof Display.BlockDisplay blockDisplay) {
+                        var blockRenderState = blockDisplay.blockRenderState();
+                        out.append(" blockState=")
+                                .append(blockRenderState != null ? blockRenderState.blockState() : null);
+                    }
+                    if (state instanceof BlockDisplayEntityRenderState blockState) {
+                        out.append(" empty=").append(blockState.blockModel.isEmpty())
+                                .append(" parts=")
+                                .append(blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot
+                                        ? (snapshot.crythstboost$modelParts() != null
+                                                ? snapshot.crythstboost$modelParts().size() : -1)
+                                        : -2)
+                                .append(" special=")
+                                .append(blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot
+                                        && snapshot.crythstboost$specialRenderer() != null)
+                                .append(" rt=")
+                                .append(blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot
+                                        ? snapshot.crythstboost$renderType() : null)
+                                .append(" progress=").append(state.interpolationProgress)
+                                .append(" static=").append(isStatic(member, state));
+                    }
+                }
+            }
             out.append("\n  types: block=").append(blockMembers)
                     .append(" item=").append(itemMembers)
                     .append(" text=").append(textMembers)
