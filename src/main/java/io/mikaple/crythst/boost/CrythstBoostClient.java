@@ -1,6 +1,7 @@
 package io.mikaple.crythst.boost;
 
 import io.mikaple.crythst.boost.client.ClientBlockEntityStateCache;
+import io.mikaple.crythst.boost.client.ClientDisplayModelCache;
 import io.mikaple.crythst.boost.client.ClientGpuTransformProbe;
 import io.mikaple.crythst.boost.client.ClientTextCache;
 import io.mikaple.crythst.boost.client.ClientVulkanTransformProbe;
@@ -58,6 +59,7 @@ public final class CrythstBoostClient implements ClientModInitializer {
                     @Override
                     public void onResourceManagerReload(ResourceManager manager) {
                         ClientBlockEntityStateCache.clear();
+                        ClientDisplayModelCache.clear();
                         ClientTextCache.clear();
                     }
                 });
