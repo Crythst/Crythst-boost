@@ -51,11 +51,21 @@ tools/ar-vulkan/run.sh 256 32768 3
 
 | 变换次数 | CPU | GPU submit+wait | 加速 |
 | ---: | ---: | ---: | ---: |
-| 8,388,608 | 68.8–71.1 ms/frame | 5.59–6.29 ms/frame | 10.9–12.7× |
+| 8,388,608 | 68.8–111.9 ms/frame | 3.78–6.29 ms/frame | 10.9–29.6× |
 
 `max_error = 2.38e-7`，`RESULT: PASS`。
 
-目前它是独立 Vulkan 设备上的合成测试，不接入 Minecraft。RenderPearl 26.3 没有公开 compute API，但 Vulkan 后端暴露了 `VkDevice`、compute queue、`VkBuffer` 和 transient command buffer；后续可以用 raw Vulkan 在引擎 buffer upload 后插入 dispatch，但需要自建 descriptor pool、pipeline、SPIR-V 和同步，风险高于 OpenGL 探针。
+### 客户端内 Vulkan 探针
+
+同一套 SPIR-V 已接入客户端命令：
+
+```text
+/crythstboost_vkgputest
+```
+
+它只会在 Vulkan 后端运行，使用 Minecraft 已经创建的 `VkDevice` 和 compute queue，自己创建 command pool、descriptor set、pipeline、fence 和 host-visible buffer，执行 transform + readback。它不接入引擎 command encoder，也不修改 Minecraft 的顶点 buffer。
+
+这是 raw Vulkan 接入的第一步；它会 `vkQueueWaitIdle` 并阻塞 readback，因此是显式 debug 命令。由于没有启动客户端，运行时行为还没有实际验证，只完成了编译、SPIR-V 校验和独立 Vulkan harness 验证。
 
 ## 客户端内探针
 

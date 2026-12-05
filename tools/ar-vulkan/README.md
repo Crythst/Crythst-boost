@@ -18,7 +18,7 @@ AMD Radeon integrated graphics (RADV REMBRANDT), Vulkan 1.3.
 
 | Transform count | CPU | GPU submit+wait | Speedup | Max error |
 | ---: | ---: | ---: | ---: | ---: |
-| 8,388,608 | 68.8–71.1 ms/frame | 5.59–6.29 ms/frame | 10.9–12.7x | 2.38e-7 |
+| 8,388,608 | 68.8–111.9 ms/frame | 3.78–6.29 ms/frame | 10.9–29.6x | 2.38e-7 |
 
 `RESULT: PASS`.
 
@@ -34,6 +34,20 @@ numerically correct on Vulkan.
 - It does not draw anything.
 - It is a synthetic transform-only benchmark, not a text/entity renderer.
 - It does not measure GPU timestamp, memory transfer or pipeline compilation.
+
+## In-game probe
+
+The same SPIR-V is bundled in the client mod as:
+
+```text
+/crythstboost_vkgputest
+```
+
+It uses Minecraft's RenderPearl `VkDevice` and compute queue, plus its own
+command pool, descriptor set, pipeline and host-visible buffers. It is a
+blocking debug command (queue wait idle + readback) and only runs on the
+Vulkan backend. It does not yet touch the engine command encoder or vertex
+arena, so it is a device-interop probe rather than a render-path integration.
 
 ## In-game path
 

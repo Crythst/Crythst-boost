@@ -3,6 +3,7 @@ package io.mikaple.crythst.boost;
 import io.mikaple.crythst.boost.client.ClientBlockEntityStateCache;
 import io.mikaple.crythst.boost.client.ClientGpuTransformProbe;
 import io.mikaple.crythst.boost.client.ClientTextCache;
+import io.mikaple.crythst.boost.client.ClientVulkanTransformProbe;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
@@ -72,6 +73,21 @@ public final class CrythstBoostClient implements ClientModInitializer {
                             }
                             context.getSource().sendError(Component.literal(
                                     "GPU transform FAIL: " + result.message()));
+                            return 0;
+                        })));
+
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) ->
+                dispatcher.register(ClientCommands.literal("crythstboost_vkgputest")
+                        .executes(context -> {
+                            ClientVulkanTransformProbe.Result result =
+                                    ClientVulkanTransformProbe.run(256, 2048, 2);
+                            if (result.passed()) {
+                                context.getSource().sendFeedback(Component.literal(
+                                        "Vulkan GPU transform PASS: " + result.message()));
+                                return 1;
+                            }
+                            context.getSource().sendError(Component.literal(
+                                    "Vulkan GPU transform FAIL: " + result.message()));
                             return 0;
                         })));
     }
