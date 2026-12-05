@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import com.mojang.renderpearl.api.vertex.VertexFormatElement;
 import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
+import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
@@ -37,7 +38,10 @@ import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
 import org.lwjgl.vulkan.VkPipelineShaderStageCreateInfo;
 import org.lwjgl.vulkan.VkPushConstantRange;
 import org.lwjgl.vulkan.VkQueue;
+import org.lwjgl.vulkan.VK12;
 import org.lwjgl.vulkan.VkSemaphoreCreateInfo;
+import org.lwjgl.vulkan.VkSemaphoreTypeCreateInfo;
+import org.lwjgl.vulkan.VkTimelineSemaphoreSubmitInfo;
 import org.lwjgl.vulkan.VkShaderModuleCreateInfo;
 import org.lwjgl.vulkan.VkSubmitInfo;
 import org.lwjgl.vulkan.VkWriteDescriptorSet;
@@ -47,7 +51,9 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.LongBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -173,6 +179,7 @@ public final class ClientGpuRangeTransform {
                 ? vulkanDevice.computeQueue().queueFamilyIndex()
                 : graphicsQueueFamily;
 
+        boolean runBufferDeferred = false;
         GpuBuffer runGpuBuffer;
         VulkanGpuBuffer runVulkanBuffer;
         try {
@@ -191,14 +198,14 @@ public final class ClientGpuRangeTransform {
 
         long descriptorPool = VK_NULL_HANDLE;
         long commandPool = VK_NULL_HANDLE;
-        long computeFence = VK_NULL_HANDLE;
-        long graphicsFence = VK_NULL_HANDLE;
         long uploadReady = VK_NULL_HANDLE;
-        long transformReady = VK_NULL_HANDLE;
 
         try {
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 LongBuffer handle = stack.mallocLong(1);
+                long timeline = timelineSemaphore(device);
+                drainPending(device, timeline);
+                long timelineValue = nextTimelineValue(device);
                 PipelineCache pipelineCache;
                 try {
                     pipelineCache = pipelineCache(gpuDevice, device, spirvResource,
@@ -338,18 +345,6 @@ public final class ClientGpuRangeTransform {
                 check(vkCreateSemaphore(device, semaphoreInfo, null, handle),
                         "vkCreateSemaphore (upload)");
                 uploadReady = handle.get(0);
-                check(vkCreateSemaphore(device, semaphoreInfo, null, handle),
-                        "vkCreateSemaphore (transform)");
-                transformReady = handle.get(0);
-
-                VkFenceCreateInfo fenceInfo = VkFenceCreateInfo.calloc(stack)
-                        .sType(VK_STRUCTURE_TYPE_FENCE_CREATE_INFO);
-                check(vkCreateFence(device, fenceInfo, null, handle),
-                        "vkCreateFence (compute)");
-                computeFence = handle.get(0);
-                check(vkCreateFence(device, fenceInfo, null, handle),
-                        "vkCreateFence (graphics)");
-                graphicsFence = handle.get(0);
 
                 // The engine records the upload into its persistent encoder but
                 // only submits at the end of the frame. Flush it now so the
@@ -363,70 +358,36 @@ public final class ClientGpuRangeTransform {
                 check(vkQueueSubmit(graphicsQueue, signalUpload, VK_NULL_HANDLE),
                         "vkQueueSubmit (upload signal)");
 
+                VkTimelineSemaphoreSubmitInfo timelineInfo =
+                        VkTimelineSemaphoreSubmitInfo.calloc(stack)
+                                .sType(VK12.VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO)
+                                .waitSemaphoreValueCount(1)
+                                .pWaitSemaphoreValues(stack.longs(0L))
+                                .signalSemaphoreValueCount(1)
+                                .pSignalSemaphoreValues(stack.longs(timelineValue));
                 VkSubmitInfo.Buffer computeSubmit = VkSubmitInfo.calloc(1, stack)
                         .sType(VK_STRUCTURE_TYPE_SUBMIT_INFO)
                         .waitSemaphoreCount(1)
                         .pWaitSemaphores(stack.longs(uploadReady))
                         .pWaitDstStageMask(stack.ints(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT))
                         .pCommandBuffers(stack.pointers(computeCommands))
-                        .pSignalSemaphores(stack.longs(transformReady));
+                        .pSignalSemaphores(stack.longs(timeline));
                 VkSubmitInfo.nsignalSemaphoreCount(computeSubmit.address(), 1);
-                check(vkQueueSubmit(computeQueue, computeSubmit, computeFence),
+                computeSubmit.pNext(timelineInfo.address());
+                check(vkQueueSubmit(computeQueue, computeSubmit, VK_NULL_HANDLE),
                         "vkQueueSubmit (compute)");
-                check(vkWaitForFences(device, stack.longs(computeFence), true,
-                        Long.MAX_VALUE), "vkWaitForFences (compute)");
 
-                // Establish the cross-queue memory dependency for the graphics
-                // submission that later consumes this vertex buffer.
-                VkCommandPoolCreateInfo graphicsPoolInfo = VkCommandPoolCreateInfo.calloc(stack)
-                        .sType(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO)
-                        .queueFamilyIndex(vulkanDevice.graphicsQueue().queueFamilyIndex())
-                        .flags(VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
-                long graphicsCommandPool = VK_NULL_HANDLE;
-                try {
-                    check(vkCreateCommandPool(device, graphicsPoolInfo, null, handle),
-                            "vkCreateCommandPool (graphics)");
-                    graphicsCommandPool = handle.get(0);
-                    VkCommandBufferAllocateInfo graphicsAlloc =
-                            VkCommandBufferAllocateInfo.calloc(stack)
-                                    .sType(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO)
-                                    .commandPool(graphicsCommandPool)
-                                    .level(VK_COMMAND_BUFFER_LEVEL_PRIMARY)
-                                    .commandBufferCount(1);
-                    check(vkAllocateCommandBuffers(device, graphicsAlloc, commandBuffers),
-                            "vkAllocateCommandBuffers (graphics)");
-                    VkCommandBuffer graphicsCommands =
-                            new VkCommandBuffer(commandBuffers.get(0), device);
-                    check(vkBeginCommandBuffer(graphicsCommands, beginInfo),
-                            "vkBeginCommandBuffer (graphics)");
-                    VkMemoryBarrier.Buffer graphicsBarrier =
-                            VkMemoryBarrier.calloc(1, stack);
-                    graphicsBarrier.get(0)
-                            .sType(VK_STRUCTURE_TYPE_MEMORY_BARRIER)
-                            .srcAccessMask(VK_ACCESS_MEMORY_WRITE_BIT)
-                            .dstAccessMask(VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
-                    vkCmdPipelineBarrier(graphicsCommands,
-                            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                            VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0,
-                            graphicsBarrier, null, null);
-                    check(vkEndCommandBuffer(graphicsCommands),
-                            "vkEndCommandBuffer (graphics)");
+                // Make the engine's next graphics submission wait for this
+                // compute signal instead of blocking the render thread on a fence.
+                vulkanDevice.createCommandEncoder().waitSemaphore(timeline, timelineValue,
+                        VK_PIPELINE_STAGE_VERTEX_INPUT_BIT);
 
-                    VkSubmitInfo.Buffer graphicsSubmit = VkSubmitInfo.calloc(1, stack)
-                            .sType(VK_STRUCTURE_TYPE_SUBMIT_INFO)
-                            .waitSemaphoreCount(1)
-                            .pWaitSemaphores(stack.longs(transformReady))
-                            .pWaitDstStageMask(stack.ints(VK_PIPELINE_STAGE_VERTEX_INPUT_BIT))
-                            .pCommandBuffers(stack.pointers(graphicsCommands));
-                    check(vkQueueSubmit(graphicsQueue, graphicsSubmit, graphicsFence),
-                            "vkQueueSubmit (graphics sync)");
-                    check(vkWaitForFences(device, stack.longs(graphicsFence), true,
-                            Long.MAX_VALUE), "vkWaitForFences (graphics sync)");
-                } finally {
-                    if (graphicsCommandPool != VK_NULL_HANDLE) {
-                        vkDestroyCommandPool(device, graphicsCommandPool, null);
-                    }
-                }
+                PENDING_WORK.addLast(new PendingGpuWork(timelineValue, commandPool,
+                        descriptorPool, uploadReady, runGpuBuffer));
+                commandPool = VK_NULL_HANDLE;
+                descriptorPool = VK_NULL_HANDLE;
+                uploadReady = VK_NULL_HANDLE;
+                runBufferDeferred = true;
             }
         } catch (Throwable t) {
             try {
@@ -441,22 +402,15 @@ public final class ClientGpuRangeTransform {
             if (uploadReady != VK_NULL_HANDLE) {
                 vkDestroySemaphore(device, uploadReady, null);
             }
-            if (transformReady != VK_NULL_HANDLE) {
-                vkDestroySemaphore(device, transformReady, null);
-            }
-            if (computeFence != VK_NULL_HANDLE) {
-                vkDestroyFence(device, computeFence, null);
-            }
-            if (graphicsFence != VK_NULL_HANDLE) {
-                vkDestroyFence(device, graphicsFence, null);
-            }
             if (commandPool != VK_NULL_HANDLE) {
                 vkDestroyCommandPool(device, commandPool, null);
             }
             if (descriptorPool != VK_NULL_HANDLE) {
                 vkDestroyDescriptorPool(device, descriptorPool, null);
             }
-            runGpuBuffer.close();
+            if (!runBufferDeferred) {
+                runGpuBuffer.close();
+            }
         }
     }
 
@@ -476,6 +430,16 @@ public final class ClientGpuRangeTransform {
      */
     private static final Map<GpuDevice, Map<String, PipelineCache>> PIPELINE_CACHES =
             new IdentityHashMap<>();
+
+    /** Timeline semaphore + next value per native device. */
+    private static final Map<Long, Long> TIMELINE_SEMAPHORES = new HashMap<>();
+    private static final Map<Long, Long> TIMELINE_VALUES = new HashMap<>();
+
+    private record PendingGpuWork(long value, long commandPool, long descriptorPool,
+                                  long uploadReady, GpuBuffer runBuffer) {
+    }
+
+    private static final Deque<PendingGpuWork> PENDING_WORK = new ArrayDeque<>();
 
     private static PipelineCache pipelineCache(GpuDevice gpuDevice, VkDevice device,
                                                String resource, MemoryStack stack,
@@ -570,6 +534,63 @@ public final class ClientGpuRangeTransform {
                 vkDestroyDescriptorSetLayout(device, descriptorSetLayout, null);
             }
             throw t;
+        }
+    }
+
+    private static long timelineSemaphore(VkDevice device) {
+        long deviceHandle = device.address();
+        Long existing = TIMELINE_SEMAPHORES.get(deviceHandle);
+        if (existing != null) {
+            return existing;
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkSemaphoreTypeCreateInfo typeInfo = VkSemaphoreTypeCreateInfo.calloc(stack)
+                    .sType(VK12.VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO)
+                    .semaphoreType(VK12.VK_SEMAPHORE_TYPE_TIMELINE)
+                    .initialValue(0L);
+            VkSemaphoreCreateInfo info = VkSemaphoreCreateInfo.calloc(stack)
+                    .sType(VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO)
+                    .pNext(typeInfo.address());
+            LongBuffer handle = stack.mallocLong(1);
+            check(vkCreateSemaphore(device, info, null, handle), "vkCreateSemaphore (timeline)");
+            long semaphore = handle.get(0);
+            TIMELINE_SEMAPHORES.put(deviceHandle, semaphore);
+            TIMELINE_VALUES.put(deviceHandle, 0L);
+            return semaphore;
+        }
+    }
+
+    private static long nextTimelineValue(VkDevice device) {
+        long deviceHandle = device.address();
+        long value = TIMELINE_VALUES.getOrDefault(deviceHandle, 0L) + 1L;
+        TIMELINE_VALUES.put(deviceHandle, value);
+        return value;
+    }
+
+    private static void drainPending(VkDevice device, long timeline) {
+        if (PENDING_WORK.isEmpty()) {
+            return;
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            LongBuffer value = stack.mallocLong(1);
+            check(VK12.vkGetSemaphoreCounterValue(device, timeline, value),
+                    "vkGetSemaphoreCounterValue");
+            long completed = value.get(0);
+            while (!PENDING_WORK.isEmpty() && PENDING_WORK.peekFirst().value <= completed) {
+                PendingGpuWork work = PENDING_WORK.pollFirst();
+                if (work.commandPool != VK_NULL_HANDLE) {
+                    vkDestroyCommandPool(device, work.commandPool, null);
+                }
+                if (work.descriptorPool != VK_NULL_HANDLE) {
+                    vkDestroyDescriptorPool(device, work.descriptorPool, null);
+                }
+                if (work.uploadReady != VK_NULL_HANDLE) {
+                    vkDestroySemaphore(device, work.uploadReady, null);
+                }
+                if (work.runBuffer != null) {
+                    work.runBuffer.close();
+                }
+            }
         }
     }
 
