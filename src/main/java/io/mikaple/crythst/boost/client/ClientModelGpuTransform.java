@@ -111,12 +111,19 @@ public final class ClientModelGpuTransform {
         } catch (Throwable t) {
             layout = null;
         }
+        int startVertex = DRAW_VERTEX_COUNTS.getOrDefault(draw, 0);
         if (layout == null) {
-            model.renderToBuffer(poseStack, buffer, lightCoords, overlayCoords, color);
+            // Keep draw-local counters correct even when this model's vertex
+            // format cannot be transformed. Its vertices remain in world space
+            // and are not added to RUNS.
+            CountingConsumer fallback = new CountingConsumer(buffer);
+            model.renderToBuffer(poseStack, fallback, lightCoords, overlayCoords, color);
+            if (fallback.count > 0) {
+                DRAW_VERTEX_COUNTS.put(draw, startVertex + fallback.count);
+            }
             return;
         }
 
-        int startVertex = DRAW_VERTEX_COUNTS.getOrDefault(draw, 0);
         CountingConsumer counting = new CountingConsumer(buffer);
 
         if (skipCurrent) {
