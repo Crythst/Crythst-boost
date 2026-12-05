@@ -26,7 +26,7 @@ import java.util.WeakHashMap;
  * behaviour because it is the most visible option.</p>
  */
 public final class ClientEntityCulling {
-    private static final long STATIC_CACHE_MILLIS = 50L;
+    private static final long STATIC_CACHE_MILLIS = 200L;
 
     private record StaticCheck(double x, double y, double z, float yaw, float pitch,
                                long time, boolean result) {

@@ -15,12 +15,14 @@ import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTypes;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -50,6 +52,21 @@ public abstract class LevelExtractorMixin {
                                                  CallbackInfo ci) {
         ClientDisplayGroupBake.checkLevel(this.level);
         ClientDisplayGroupBake.clearFrame();
+    }
+
+    /**
+     * Baked group members are emitted once at the group root, so their own
+     * visibility test, extraction and submit are redundant. Skipping the test
+     * here avoids the per-entity frustum/renderer check for every baked piece.
+     */
+    @Inject(method = "isEntityVisible", at = @At("HEAD"), cancellable = true)
+    private void crythstboost$skipBakedMemberVisibility(Entity entity, Frustum frustum,
+                                                        double camX, double camY, double camZ,
+                                                        float partialTick, long someLong,
+                                                        CallbackInfoReturnable<Boolean> cir) {
+        if (ClientDisplayGroupBake.isBakedMember(entity)) {
+            cir.setReturnValue(false);
+        }
     }
 
     @Inject(method = "extractVisibleEntities", at = @At("RETURN"))

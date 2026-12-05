@@ -158,6 +158,22 @@ public final class ClientDisplayGroupBake {
         return group.valid ? group.memberStates.get(entity) : null;
     }
 
+    /**
+     * Whether this entity is already merged into a valid baked group. Such a
+     * member does not need its own visibility check, extraction or submit.
+     */
+    public static boolean isBakedMember(Entity entity) {
+        if (!(entity instanceof Display)) {
+            return false;
+        }
+        BakedGroup group = MEMBER_LOOKUP.get(entity);
+        if (group == null) {
+            return false;
+        }
+        refresh(group);
+        return group.valid;
+    }
+
     private static void refresh(BakedGroup group) {
         if (group.validatedFrame == frame) {
             return;
