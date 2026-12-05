@@ -30,6 +30,7 @@
     "client.RenderTypeFeatureRendererGroupGpuMixin",
     "client.StagedVertexBufferAccessor",
     "client.StagedVertexBufferDrawAccessor",
+    "client.TextFeatureRendererGlyphMixin",
     "client.TextFeatureRendererMixin",
     "client.VulkanConstMixin"
   ],

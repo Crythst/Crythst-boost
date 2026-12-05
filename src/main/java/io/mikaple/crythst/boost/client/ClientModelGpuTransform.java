@@ -166,6 +166,18 @@ public final class ClientModelGpuTransform {
      * be called after {@code StagedVertexBuffer.upload()} and before feature
      * draws are executed.
      */
+    public static void collectRuns(java.util.List<ClientGpuRangeTransform.Run> output) {
+        output.addAll(RUNS);
+    }
+
+    public static void clearAfterApply() {
+        clearFrame();
+    }
+
+    public static void markFailed() {
+        runtimeFailed = true;
+    }
+
     public static void apply(StagedVertexBuffer stagedVertexBuffer) {
         if (RUNS.isEmpty()) {
             clearFrame();

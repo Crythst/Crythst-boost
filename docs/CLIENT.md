@@ -94,7 +94,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 
 ## GUI/HUD 文本 GPU 变换（实验，Vulkan-only）
 
-`clientTextGpuTransform` 默认为 `true`。关闭后恢复 CPU pose；开启后只处理 GUI/HUD 文本：
+`clientTextGpuTransform` 默认为 `true`。关闭后恢复 CPU pose；开启后处理 GUI/HUD 文本和告示牌/地图/文本展示等 world text：
 
 - 只拦截 `GuiRenderer` 中 `RenderPipelines.GUI_TEXT` 和 `GUI_TEXT_GRAYSCALE`；
 - 不处理世界文本 `TextFeatureRenderer`，世界文本仍然完全走 vanilla；
@@ -215,5 +215,5 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 - 不替换 renderer，不修改方块实体 NBT 或服务端逻辑；
 - 资源包/模组自定义 renderer 仍然使用自己的 `shouldRender` 和 view distance；只有已知静态 vanilla renderer 会进入状态缓存；
 - 客户端 mixin 位于 `crythst_boost.mixins.json` 的 `client` 段，专用服务器不会加载；
-- `clientTextGpuTransform` 只支持 RenderPearl Vulkan 后端，OpenGL 及其他后端自动保持 vanilla；它不改变世界文本 `TextFeatureRenderer`；
+- `clientTextGpuTransform` 只支持 RenderPearl Vulkan 后端，OpenGL 及其他后端自动保持 vanilla；现在同时覆盖 GUI/HUD 和 `TextFeatureRenderer` 世界文本；
 - `clientModelGpuTransform` 同样只支持 RenderPearl Vulkan 后端，只覆盖 `ModelFeatureRenderer`，不改变 `BlockModelFeatureRenderer`、自定义方块实体几何或世界文本。

@@ -2,6 +2,7 @@ package io.mikaple.crythst.boost.mixin.client;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.mikaple.crythst.boost.client.ClientModelGpuTransform;
+import io.mikaple.crythst.boost.client.ClientWorldTextGpuTransform;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,5 +25,6 @@ public abstract class RenderTypeFeatureRendererGroupGpuMixin {
     private void crythstboost$recordDraw(RenderType renderType,
                                          CallbackInfoReturnable<VertexConsumer> cir) {
         ClientModelGpuTransform.setCurrentDraw(this.lastDraw);
+        ClientWorldTextGpuTransform.setCurrentDraw(this.lastDraw);
     }
 }
