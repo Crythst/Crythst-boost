@@ -1,6 +1,8 @@
 package io.mikaple.crythst.boost.optimization;
 
+import io.mikaple.crythst.boost.BoostServer;
 import io.mikaple.crythst.boost.nativebridge.NativeBridge;
+import io.mikaple.crythst.boost.nativebridge.NativeEngine;
 import io.mikaple.crythst.boost.nativebridge.NativeWire;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
@@ -180,10 +182,28 @@ public class NativeWireNetworkEvaluator extends DefaultRedstoneWireEvaluator {
             return;
         }
 
+        NativeEngine engine = level instanceof net.minecraft.server.level.ServerLevel serverLevel
+                ? BoostServer.engine(serverLevel) : null;
+        if (engine != null) {
+            engine.setSuppressWireCallbacks(true);
+        }
+        try {
+            applySolved(level, input, output, count, minX, minY, minZ, sizeX, sizeY, sizeZ,
+                    wireCell, oldPower);
+        } finally {
+            if (engine != null) {
+                engine.setSuppressWireCallbacks(false);
+            }
+        }
+    }
+
+    private void applySolved(Level level, ByteBuffer input, ByteBuffer output, int count,
+                             int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ,
+                             int[] wireCell, int[] oldPower) {
         // First set all powers, then issue the seven-source updates. This is
         // the intentionally different (batch) stage-2 behaviour.
         java.util.List<BlockPos> changed = new java.util.ArrayList<>();
-        slot = 0;
+        int slot = 0;
         for (int y = 0; y < sizeY; y++) {
             for (int z = 0; z < sizeZ; z++) {
                 for (int x = 0; x < sizeX; x++) {

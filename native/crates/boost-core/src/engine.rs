@@ -285,6 +285,7 @@ pub struct Engine {
     skip_air: bool,
     skip_noop: bool,
     wire_callback_cache: bool,
+    suppress_wire_callbacks: bool,
     /// Whether `FeatureFlags.REDSTONE_EXPERIMENTS` is on for this level.
     redstone_experiments: bool,
     active: bool,
@@ -313,6 +314,7 @@ impl Engine {
             skip_air,
             skip_noop,
             wire_callback_cache: false,
+            suppress_wire_callbacks: false,
             redstone_experiments,
             active: false,
             count: 0,
@@ -347,6 +349,10 @@ impl Engine {
 
     pub fn set_wire_callback_cache(&mut self, enabled: bool) {
         self.wire_callback_cache = enabled;
+    }
+
+    pub fn set_suppress_wire_callbacks(&mut self, enabled: bool) {
+        self.suppress_wire_callbacks = enabled;
     }
 
     pub fn set_state_flags(&mut self, flags: Vec<u8>) {
@@ -530,13 +536,19 @@ impl Engine {
     /// around a wire since its previous callback, the wire's neighbourChanged
     /// would recompute the same target and do nothing. Returns true to skip.
     fn should_skip_wire_callback(&mut self, pos: i64) -> bool {
-        if !self.wire_callback_cache || self.redstone_experiments {
+        if self.redstone_experiments {
             return false;
         }
         let Some(state_id) = self.state_at(pos) else {
             return false;
         };
         if self.flags(state_id) & FLAG_REDSTONE_WIRE == 0 {
+            return false;
+        }
+        if self.suppress_wire_callbacks {
+            return true;
+        }
+        if !self.wire_callback_cache {
             return false;
         }
         let signature = self.wire_signature(pos);

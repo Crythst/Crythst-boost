@@ -163,7 +163,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 ## 12. 实验：native 导线网络求解
 
-`nativeWireNetwork=true` 时，`NativeWireNetworkEvaluator`：
+`nativeWireNetwork=true` 时，`NativeWireNetworkEvaluator`（批量应用期间还通过 native `suppress_wire_callbacks` 抑制导线回调，只保留非导线回调）：
 
 1. BFS 收集有界导线连通分量（最多 4096 根、32768 格）；
 2. 快照 wire/conductor/other、block signal、当前 power；
@@ -171,6 +171,8 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 4. 先批量 `setBlock(flag 2)`，再按每根变化导线的 7 源精确顺序发出 `updateNeighborsAt`。
 
 随机世界测试 `wireworldtest 50`：50 个随机 wire/stone/redstone-block 电路，native 与 vanilla **最终方块状态**全部一致。
+
+31×31 红石线 200 tick 的批量 worklist（含 suppression）实测 **57.8 ms/toggle**，比 baseline 47.2 更慢：BFS/快照/批量 apply 的开销远大于省下的导线回调。默认关闭。
 
 **限制**：批量应用改变了 vanilla 逐导线交错更新的 micro-timing；因此默认关闭，不能宣称与 vanilla 逐回调一致。默认 evaluator 仍是原版；要默认开启必须先做逐回调序列对拍。
 

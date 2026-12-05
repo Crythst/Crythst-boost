@@ -97,6 +97,16 @@ public final class NativeEngine {
         this.debugListener = listener;
     }
 
+    /**
+     * While a wire-network evaluator batches a component, suppress wire
+     * callbacks in the neighbour scheduler; non-wire callbacks still run.
+     */
+    public void setSuppressWireCallbacks(boolean enabled) {
+        if (!failed && !destroyed && handle != 0) {
+            NativeBridge.setSuppressWireCallbacks(handle, enabled);
+        }
+    }
+
     /** Native incoming-wire-signal target, or -1 when a fallback is required. */
     public int wireTargetPower(BlockPos pos, int blockSignal) {
         if (failed || destroyed || handle == 0) {
