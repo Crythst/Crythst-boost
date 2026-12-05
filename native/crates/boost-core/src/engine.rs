@@ -562,7 +562,9 @@ impl Engine {
             }
             let target = self.wire_target_full(pos);
             if target < 0 {
-                self.wire_graph.enqueue(pos);
+                // Discard partially-advanced graph state; Java falls back to
+                // vanilla for the pending wires and the graph is rebuilt.
+                self.wire_graph.clear();
                 return -1;
             }
             let old = self.wire_graph.power(pos).unwrap_or(0);

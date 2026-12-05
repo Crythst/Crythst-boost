@@ -76,10 +76,10 @@
 - Phase 3：Java `NativeWireGraphEvaluator` 已接入（`nativeWireGraph`，默认关）；
 - Phase 4：改为**级联末尾统一 flush**，不再每个导线回调都 JNI drain；
 - 31×31 红石线 200 tick：**41.3 ms/toggle**（baseline 47.2，约 -12.5%）；
-- 修复过若干差异来源（forceVanilla flush、redstone block SIGNAL_15、section ensure），但移除每回调 target 检查后自动测试又复现 `case 0 op 3 mismatch`；
-- 保留每回调 target 检查时自动测试通过，但 31×31 退化为约 47.1 ms/toggle，收益消失；去掉检查恢复约 41.3，但正确性不稳定；
-- 因此 `nativeWireGraph` 默认关闭，仅作为实验性能模式；
-- 关键未解决问题：graph 在无法 native 求解时的 fallback/顺序仍会与 vanilla 产生状态差异。
+- 已加入有序 fallback 队列：graph drain 失败时清空部分图状态，并按 enqueue 顺序对 pending 导线执行 vanilla `updatePowerStrength`；
+- 自动逐操作测试连续 3 次通过（20 case），selftest 通过；
+- 但当前 31×31 压力实测约 **48.2 ms/toggle**（baseline 47.2），没有性能收益；
+- `nativeWireGraph` 仍默认关闭；下一步要找出为何早期 41.3 的路径在当前完整 fallback/section 处理下消失。
 
 ## 预期
 

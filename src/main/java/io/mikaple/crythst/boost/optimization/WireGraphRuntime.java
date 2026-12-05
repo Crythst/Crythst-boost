@@ -4,7 +4,6 @@ import io.mikaple.crythst.boost.BoostConfig;
 import io.mikaple.crythst.boost.BoostServer;
 import io.mikaple.crythst.boost.nativebridge.NativeEngine;
 import io.mikaple.crythst.boost.nativebridge.NativeWire;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
@@ -14,29 +13,24 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 
 /**
  * Flushes the persistent wire graph once at the end of an outer neighbour
- * cascade, instead of doing a JNI drain for every wire callback.
+ * cascade. Wire callbacks enqueue directly into Rust; this class only reads the
+ * resulting changes and applies the seven-source notifications.
  */
 public final class WireGraphRuntime {
     private static final int BATCH = 4096;
     private static final ThreadLocal<Boolean> FLUSHING = ThreadLocal.withInitial(() -> false);
-    private static final java.util.IdentityHashMap<ServerLevel, LongOpenHashSet> PENDING =
-            new java.util.IdentityHashMap<>();
-    private static final java.util.IdentityHashMap<ServerLevel, ByteBuffer> BUFFERS =
-            new java.util.IdentityHashMap<>();
+    private static final IdentityHashMap<ServerLevel, ByteBuffer> BUFFERS =
+            new IdentityHashMap<>();
 
     private WireGraphRuntime() {
     }
 
-    public static void enqueue(ServerLevel level, BlockPos pos) {
-        PENDING.computeIfAbsent(level, ignored -> new LongOpenHashSet()).add(pos.asLong());
-    }
-
     public static void shutdown() {
-        PENDING.clear();
         BUFFERS.clear();
     }
 
@@ -47,16 +41,7 @@ public final class WireGraphRuntime {
         }
         NativeEngine engine = BoostServer.engine(level);
         if (engine == null) {
-            PENDING.remove(level);
             return;
-        }
-        LongOpenHashSet pending = PENDING.remove(level);
-        LongOpenHashSet fallback = pending == null ? new LongOpenHashSet() : new LongOpenHashSet(pending);
-        if (pending != null && !pending.isEmpty()) {
-            long[] positions = pending.toLongArray();
-            if (engine.wireGraphEnqueueBatch(positions, positions.length) < 0) {
-                return;
-            }
         }
         ByteBuffer output = BUFFERS.computeIfAbsent(level,
                 ignored -> ByteBuffer.allocateDirect(BATCH * 16)
@@ -68,12 +53,9 @@ public final class WireGraphRuntime {
                 int count = engine.wireGraphDrain(output, BATCH);
                 if (count <= 0) {
                     if (count < 0) {
-                        // The graph hit an unsupported signal/unknown state.
-                        // Fall back to vanilla for the wires that were pending.
-                        for (long packed : fallback) {
-                            NativeWireGraphEvaluator.fallback(level, BlockPos.of(packed));
-                        }
-                        // Rebuild from the authoritative section mirror next time.
+                        // Unsupported signal source / unknown state. Rebuild
+                        // from the section mirror; vanilla handles future
+                        // updates for this component.
                         engine.setWireGraphEnabled(false);
                         engine.setWireGraphEnabled(true);
                     }
