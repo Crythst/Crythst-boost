@@ -207,28 +207,27 @@ public final class BoostConfig {
      * Experimental Vulkan-only path: move the GUI/HUD text glyph position
      * transform from the CPU into an in-place GPU compute pass over the staged
      * GUI vertex buffer. Requires the RenderPearl Vulkan backend. Disabled on
-     * OpenGL and all other backends. Default true, but the automatic governor
-     * below can temporarily disable it when the GPU is the bottleneck.
+     * OpenGL and all other backends. Default false: on GPU-bound scenes the
+     * compute pass costs more than the CPU transform it replaces.
      */
-    public boolean clientTextGpuTransform = true;
+    public boolean clientTextGpuTransform = false;
     /**
      * Experimental Vulkan-only path: move the world model position transform
      * (entities and model-based block entities submitted through
      * {@code ModelFeatureRenderer}) from the CPU into an in-place GPU compute
      * pass over the staged world vertex buffer. Requires the RenderPearl Vulkan
-     * backend and is disabled on OpenGL and every other backend. Default true,
-     * but the automatic governor below can temporarily disable it when the GPU
-     * is the bottleneck.
+     * backend and is disabled on OpenGL and every other backend. Default false:
+     * on GPU-bound scenes the compute pass costs more than the CPU transform it
+     * replaces.
      */
-    public boolean clientModelGpuTransform = true;
+    public boolean clientModelGpuTransform = false;
     /**
-     * Automatically benchmark the GPU transform paths and disable them while
-     * the GPU is the frame-time limiter. The paths are a win when the CPU is
-     * saturated, but add a compute pass when the GPU already is; the governor
-     * periodically measures frame time with the paths on and off and keeps the
-     * faster choice. Set false to force the two toggles above to stay as-is.
+     * Opt-in automatic benchmark for the two GPU transform paths above. Disabled
+     * by default; the A/B window is noisy and can misjudge on changing scenes.
+     * When enabled, the governor measures frame time with the paths on and off
+     * and keeps the faster choice, only ever below the configured toggles.
      */
-    public boolean clientAutoGpuTransform = true;
+    public boolean clientAutoGpuTransform = false;
 
     public static BoostConfig get() {
         return instance;
