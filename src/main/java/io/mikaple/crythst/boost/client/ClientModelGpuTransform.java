@@ -157,7 +157,10 @@ public final class ClientModelGpuTransform {
 
         Matrix4f transform = new Matrix4f(poseStack.last().pose());
         PoseStack.Pose originalPose = poseStack.last().copy();
-        poseStack.last().setIdentity();
+        // Keep the pose's normal matrix: ModelPart writes rotated normals while
+        // positions stay root-local, and the GPU applies the original pose to
+        // those positions. This keeps lighting/shadow direction correct.
+        poseStack.last().pose().identity();
         try {
             model.renderToBuffer(poseStack, counting, lightCoords, overlayCoords, color);
         } finally {
