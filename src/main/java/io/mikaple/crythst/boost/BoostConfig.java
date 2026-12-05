@@ -179,6 +179,14 @@ public final class BoostConfig {
      * Disable if a mod mutates display block models without replacing the state.
      */
     public boolean clientDisplayModelCache = true;
+    /**
+     * Experimental: bake static Axiom-style block-display ride trees into one
+     * group-local mesh and replay it once per RenderType. Falls back to the
+     * vanilla per-entity path for anything unsupported.
+     */
+    public boolean clientDisplayGroupBake = true;
+    /** Minimum number of extracted displays before a group is baked. */
+    public int clientDisplayGroupBakeMinMembers = 2;
 
     /** Cache prepared text layout/glyph lists for repeated text submissions. */
     public boolean clientTextCache = true;

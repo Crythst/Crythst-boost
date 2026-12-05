@@ -1,6 +1,7 @@
 package io.mikaple.crythst.boost;
 
 import io.mikaple.crythst.boost.client.ClientBlockEntityStateCache;
+import io.mikaple.crythst.boost.client.ClientDisplayGroupBake;
 import io.mikaple.crythst.boost.client.ClientDisplayModelCache;
 import io.mikaple.crythst.boost.client.ClientGpuTransformProbe;
 import io.mikaple.crythst.boost.client.ClientTextCache;
@@ -59,14 +60,17 @@ public final class CrythstBoostClient implements ClientModInitializer {
                     public void onResourceManagerReload(ResourceManager manager) {
                         ClientBlockEntityStateCache.clear();
                         ClientDisplayModelCache.clear();
+                        ClientDisplayGroupBake.clear();
                         ClientTextCache.clear();
                     }
                 });
 
         // Text from the previous world/server can never be prepared against the
         // next connection's font state; drop it when leaving a world.
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
-                ClientTextCache.clear());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            ClientTextCache.clear();
+            ClientDisplayGroupBake.clear();
+        });
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) ->
                 dispatcher.register(ClientCommands.literal("crythstboost_gputest")

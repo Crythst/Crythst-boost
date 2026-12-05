@@ -1,8 +1,11 @@
 package io.mikaple.crythst.boost.mixin.client;
 
 import io.mikaple.crythst.boost.BoostConfig;
+import io.mikaple.crythst.boost.client.ClientDisplayGroupBake;
 import io.mikaple.crythst.boost.client.ClientSignVisibilityBudget;
 import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.extract.LevelExtractor;
@@ -36,6 +39,22 @@ import java.util.Set;
 public abstract class LevelExtractorMixin {
     @Shadow
     private LevelRenderer levelRenderer;
+
+    @Inject(method = "extractVisibleEntities", at = @At("HEAD"))
+    private void crythstboost$clearDisplayGroups(Camera camera, Frustum frustum,
+                                                 DeltaTracker deltaTracker,
+                                                 LevelRenderState levelRenderState,
+                                                 CallbackInfo ci) {
+        ClientDisplayGroupBake.clearFrame();
+    }
+
+    @Inject(method = "extractVisibleEntities", at = @At("RETURN"))
+    private void crythstboost$buildDisplayGroups(Camera camera, Frustum frustum,
+                                                 DeltaTracker deltaTracker,
+                                                 LevelRenderState levelRenderState,
+                                                 CallbackInfo ci) {
+        ClientDisplayGroupBake.build();
+    }
 
     @Redirect(method = "extractVisibleBlockEntities",
             at = @At(value = "INVOKE",
