@@ -34,6 +34,11 @@ public final class ClientEntityCulling {
         if (entity.isRemoved()) {
             return true;
         }
+        // Display entities are only subject to the optional global distance cap;
+        // skip the item/orb/projectile checks and the distance math otherwise.
+        if (entity instanceof Display && config.clientEntityMaxDistance <= 0) {
+            return false;
+        }
 
         double dx = entity.getX() - camX;
         double dy = entity.getY() - camY;

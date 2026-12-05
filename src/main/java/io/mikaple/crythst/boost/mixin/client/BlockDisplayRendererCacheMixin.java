@@ -5,14 +5,10 @@ import net.minecraft.client.renderer.block.BlockModelRenderState;
 import net.minecraft.client.renderer.block.BlockModelResolver;
 import net.minecraft.client.renderer.block.model.BlockDisplayContext;
 import net.minecraft.client.renderer.entity.DisplayRenderer;
-import net.minecraft.client.renderer.entity.state.BlockDisplayEntityRenderState;
-import net.minecraft.world.entity.Display;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Reuses the resolved block model of a block display while its block state is
@@ -20,20 +16,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(DisplayRenderer.BlockDisplayRenderer.class)
 public abstract class BlockDisplayRendererCacheMixin {
-    @Inject(method = "extractRenderState", at = @At("HEAD"))
-    private void crythstboost$beginDisplay(Display.BlockDisplay entity,
-                                           BlockDisplayEntityRenderState state,
-                                           float partialTicks, CallbackInfo ci) {
-        ClientDisplayModelCache.setCurrent(entity);
-    }
-
-    @Inject(method = "extractRenderState", at = @At("RETURN"))
-    private void crythstboost$endDisplay(Display.BlockDisplay entity,
-                                         BlockDisplayEntityRenderState state,
-                                         float partialTicks, CallbackInfo ci) {
-        ClientDisplayModelCache.clearCurrent();
-    }
-
     @Redirect(method = "extractRenderState",
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/client/renderer/block/BlockModelResolver;update("

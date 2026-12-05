@@ -2,64 +2,49 @@ package io.mikaple.crythst.boost.client;
 
 import io.mikaple.crythst.boost.BoostConfig;
 import net.minecraft.client.renderer.block.BlockModelRenderState;
-import net.minecraft.world.entity.Display;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * Reuses resolved block-display models while their block state is unchanged.
+ * Shares resolved block-display models by block state.
  *
- * <p>{@code BlockDisplayRenderer.extractRenderState} resolves the block model
- * into a fresh per-frame {@link BlockModelRenderState}. Static display models
- * (including the many pieces of one detailed build) resolve the same block
- * state every frame, so the previous result can be copied in instead.</p>
+ * <p>A display's block model depends only on its {@link BlockState} and the
+ * constant {@code BlockDisplayContext}, so every block display using the same
+ * state can copy the same resolved model instead of running
+ * {@code BlockModelResolver.update} again. Block states are interned and shared
+ * by the level, so a weak-keyed map releases them with the model set.</p>
  */
 public final class ClientDisplayModelCache {
-    private record Entry(BlockState state, BlockModelRenderState model, long generation) {
+    private record Entry(BlockModelRenderState model, long generation) {
     }
 
-    private static final Map<Display.BlockDisplay, Entry> BLOCK = new WeakHashMap<>();
-
-    /**
-     * Render-thread current entity. The render thread is single-threaded, so no
-     * thread-local is needed.
-     */
-    private static Display.BlockDisplay current;
+    private static final Map<BlockState, Entry> MODELS = new WeakHashMap<>();
     private static long generation;
 
     private ClientDisplayModelCache() {
     }
 
-    public static void setCurrent(Display.BlockDisplay entity) {
-        current = entity;
-    }
-
-    public static void clearCurrent() {
-        current = null;
-    }
-
     /** Invalidates every cached model after a resource reload. */
     public static void clear() {
-        BLOCK.clear();
+        MODELS.clear();
         generation++;
     }
 
     /**
-     * Copies the cached model into {@code target} when the entity and block
-     * state still match. Returns false when the caller must resolve normally.
+     * Copies the shared model into {@code target}. Returns false when the block
+     * state has not been resolved yet or the copy is not applicable.
      */
     public static boolean tryCopy(BlockModelRenderState target, BlockState state) {
         if (!BoostConfig.get().clientDisplayModelCache) {
             return false;
         }
-        Display.BlockDisplay entity = current;
-        if (entity == null || !(target instanceof CrythstBlockModelSnapshot snapshot)) {
+        if (!(target instanceof CrythstBlockModelSnapshot snapshot)) {
             return false;
         }
-        Entry entry = BLOCK.get(entity);
-        if (entry == null || entry.state() != state || entry.generation() != generation) {
+        Entry entry = MODELS.get(state);
+        if (entry == null || entry.generation() != generation) {
             return false;
         }
         snapshot.crythstboost$copyFrom(entry.model());
@@ -70,9 +55,6 @@ public final class ClientDisplayModelCache {
         if (!BoostConfig.get().clientDisplayModelCache) {
             return;
         }
-        Display.BlockDisplay entity = current;
-        if (entity != null) {
-            BLOCK.put(entity, new Entry(state, model, generation));
-        }
+        MODELS.put(state, new Entry(model, generation));
     }
 }
