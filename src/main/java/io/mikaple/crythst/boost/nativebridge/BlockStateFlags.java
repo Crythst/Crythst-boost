@@ -35,6 +35,7 @@ public final class BlockStateFlags {
     public static final byte CONDUCTOR_KNOWN = 16;
     public static final byte CONDUCTOR = 32;
     public static final byte SIGNAL_SOURCE = 64;
+    public static final byte SIGNAL_15 = (byte) 128;
 
     private static final Class<?>[] NEIGHBOR_PARAMS = {
             BlockState.class, Level.class, BlockPos.class, Block.class,
@@ -81,6 +82,9 @@ public final class BlockStateFlags {
             }
             if (state.isSignalSource()) {
                 value |= SIGNAL_SOURCE;
+            }
+            if (state.is(Blocks.REDSTONE_BLOCK)) {
+                value |= SIGNAL_15;
             }
             flags[stateId] = (byte) value;
         }

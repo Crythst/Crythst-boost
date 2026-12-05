@@ -70,7 +70,7 @@ public final class BoostConfig {
      */
     public boolean nativeWireCallbackCache = false;
     /** Experimental persistent incremental wire graph evaluator. */
-    public boolean nativeWireGraph = false;
+    public boolean nativeWireGraph = true;
     /**
      * Skip duplicate redstone-wire target recomputations when no block write
      * happened since the previous computation. Identical state write/order/

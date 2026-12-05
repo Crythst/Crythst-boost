@@ -27,7 +27,8 @@ public final class WireGraphRuntime {
     }
 
     public static void flush(ServerLevel level) {
-        if (!BoostConfig.get().nativeWireGraph || FLUSHING.get()) {
+        if (!BoostConfig.get().nativeWireGraph || FLUSHING.get()
+                || NativeWireGraphEvaluator.forceVanilla) {
             return;
         }
         NativeEngine engine = BoostServer.engine(level);

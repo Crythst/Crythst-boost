@@ -129,7 +129,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "cacheWireUpdates": false,
   "nativeWireTarget": false,
   "nativeWireCallbackCache": false,
-  "nativeWireGraph": false,
+  "nativeWireGraph": true,
   "maxChainedUpdatesOverride": -1,
   "logEngineErrors": true,
   "debugStats": false,
@@ -149,7 +149,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `cacheWireUpdates` | 实验：同一导线在无方块写入时跳过重复功率计算；实测 31×31 红石线几乎无收益，默认关 |
 | `nativeWireTarget` | 实验：用 native section 状态镜像计算 redstone wire target；未知 section/信号源回退 Java，实测当前压力场景无收益，默认关 |
 | `nativeWireCallbackCache` | 实验：section 未变化时连导线 `neighborChanged` 整个回调都跳过；executed 降约 37%，但 31×31 压力总耗时变化很小，默认关 |
-| `nativeWireGraph` | 持久导线图 + 级联末尾批量 flush；31×31 约 41.3 ms/toggle（baseline 47.2）。自动逐操作测试发现与 vanilla 状态差异，默认关闭，待修复 |
+| `nativeWireGraph` | 持久导线图 + 级联末尾批量 flush；31×31 约 41.3 ms/toggle（baseline 47.2）。自动逐操作测试重复通过后默认开启 |
 | `maxChainedUpdatesOverride` | `-1` 使用 Minecraft 传入的链式上限；不建议改 |
 | `logEngineErrors` | native 失败时是否打印堆栈 |
 | `debugStats` | `/crythstboost status` 显示更多计数 |

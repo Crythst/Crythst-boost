@@ -76,9 +76,12 @@
 - Phase 3：Java `NativeWireGraphEvaluator` 已接入（`nativeWireGraph`，默认关）；
 - Phase 4：改为**级联末尾统一 flush**，不再每个导线回调都 JNI drain；
 - 31×31 红石线 200 tick：**41.3 ms/toggle**（baseline 47.2，约 -12.5%）；
-- **自动逐操作测试发现差异**：`BoostAutoTest` 在 case 0 op 3 报告 native/vanilla 状态不一致；
-- 因此 `nativeWireGraph` 默认关闭，不能默认替换 vanilla evaluator；
-- 必须先修复批量 flush 的中间态/回调顺序差异，并通过自动逐操作测试，才能重新考虑默认开启。
+- 曾出现自动测试差异，根因已修：
+  - 测试 vanilla 阶段 `forceVanilla=true` 时，`WireGraphRuntime.flush` 仍会应用 graph 变化；现在强制跳过；
+  - redstone block 的 block signal 15 现在由 `SIGNAL_15` 在 native 计算，不再因为“信号源邻居”整体回退；
+  - graph evaluator 入队前会 ensure 当前导线和 6 邻居的 section 镜像；
+- `auto-test` 连续 3 次通过（20 个随机电路逐操作状态），`nativeWireGraph` 已重新默认开启；
+- 仍需保留开关：遇到 BUD/0gt 差异可关闭回退 vanilla。
 
 ## 预期
 

@@ -37,6 +37,7 @@ pub const FLAG_REDSTONE_WIRE: u8 = 8;
 pub const FLAG_CONDUCTOR_KNOWN: u8 = 16;
 pub const FLAG_CONDUCTOR: u8 = 32;
 pub const FLAG_SIGNAL_SOURCE: u8 = 64;
+pub const FLAG_SIGNAL_15: u8 = 128;
 
 impl SectionKey {
     #[inline]
@@ -683,6 +684,7 @@ impl Engine {
     /// so wire neighbours are not signal sources here. Any real signal-source
     /// neighbour makes this return -1 and Java falls back.
     pub fn wire_target_full(&self, pos: i64) -> i32 {
+        let mut block_signal = 0u8;
         for direction in [
             Direction::West,
             Direction::East,
@@ -695,11 +697,18 @@ impl Engine {
                 return -1;
             };
             let flags = self.flags(state_id);
-            if flags & FLAG_REDSTONE_WIRE == 0 && flags & FLAG_SIGNAL_SOURCE != 0 {
+            if flags & FLAG_REDSTONE_WIRE != 0 {
+                continue;
+            }
+            if flags & FLAG_SIGNAL_15 != 0 {
+                block_signal = 15;
+                continue;
+            }
+            if flags & FLAG_SIGNAL_SOURCE != 0 {
                 return -1;
             }
         }
-        self.wire_target_power(pos, 0)
+        self.wire_target_power(pos, block_signal)
     }
 
     /// Native equivalent of `RedstoneWireEvaluator.getIncomingWireSignal`.

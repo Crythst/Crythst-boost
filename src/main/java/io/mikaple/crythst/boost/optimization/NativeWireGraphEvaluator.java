@@ -36,6 +36,14 @@ public class NativeWireGraphEvaluator extends DefaultRedstoneWireEvaluator {
             super.updatePowerStrength(level, pos, state, orientation, skipShapeUpdates);
             return;
         }
+        engine.sections().ensure(pos);
+        for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.values()) {
+            engine.sections().ensure(pos.relative(direction));
+        }
+        if (engine.wireTargetFull(pos) < 0) {
+            super.updatePowerStrength(level, pos, state, orientation, skipShapeUpdates);
+            return;
+        }
         engine.wireGraphEnqueue(pos);
     }
 }
