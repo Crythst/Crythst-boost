@@ -62,8 +62,12 @@ first integration. The narrowest viable candidate is GUI/HUD text only:
    SSBO and transform only the recorded text subranges in place.
 4. Let vanilla `GuiRenderer.draw()` issue the same indexed draws.
 
-This preserves RenderType setup, batching, scissor and texture state. It is an
-OpenGL-only path and needs raw GL; RenderPearl 26.3 has no compute API.
+This preserves RenderType setup, batching, scissor and texture state. The
+current in-game probe is OpenGL-only and needs raw GL; RenderPearl 26.3 has no
+compute API. A standalone Vulkan compute prototype passes in `tools/ar-vulkan`,
+and the Vulkan backend exposes `VkDevice`, compute queue and `VkBuffer` handles,
+but an in-game Vulkan path still needs raw descriptor/pipeline/synchronization
+work.
 
 ## Why it is not a performance feature yet
 

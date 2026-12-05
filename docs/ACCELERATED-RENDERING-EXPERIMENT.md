@@ -39,6 +39,24 @@ AR 的核心不是“实体距离剔除”，而是：
 
 本实验验证了第 1–3 步的数学和性能基础。
 
+## Vulkan 原型
+
+`tools/ar-vulkan/` 用 Rust + ash 创建独立的 Vulkan 1.3 compute 设备，验证同一套变换：
+
+```sh
+tools/ar-vulkan/run.sh 256 32768 3
+```
+
+开发机（AMD RADV）结果：
+
+| 变换次数 | CPU | GPU submit+wait | 加速 |
+| ---: | ---: | ---: | ---: |
+| 8,388,608 | 68.8–71.1 ms/frame | 5.59–6.29 ms/frame | 10.9–12.7× |
+
+`max_error = 2.38e-7`，`RESULT: PASS`。
+
+目前它是独立 Vulkan 设备上的合成测试，不接入 Minecraft。RenderPearl 26.3 没有公开 compute API，但 Vulkan 后端暴露了 `VkDevice`、compute queue、`VkBuffer` 和 transient command buffer；后续可以用 raw Vulkan 在引擎 buffer upload 后插入 dispatch，但需要自建 descriptor pool、pipeline、SPIR-V 和同步，风险高于 OpenGL 探针。
+
 ## 客户端内探针
 
 同一套 compute shader 已接入客户端 Mod，作为显式测试命令：
