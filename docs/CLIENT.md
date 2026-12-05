@@ -164,7 +164,7 @@ command pool 等仍按帧创建。同步和失败回退细节见
 - `clientSignMaxDistance`：告示牌专用距离上限，默认 `0`（不额外限制）；可设为 32 等值主动裁剪远处告示牌；
 - 空白告示牌（正反两面都没有可见文字）会在提取前直接跳过，不创建 block entity render state，也不提交空文本行；
 - `clientDisplayGroupBake`：默认 `true`，把静止、FIXED billboard、纯 block display 的 Axiom 骑乘树烘焙成组局部网格；只处理不透明 `ENTITY` 格式、无 special renderer 的成员，其余保持 vanilla；
-- `clientDisplayModelCache`：默认 `true`，block display 的 block state 不变时直接复用上一帧的模型解析结果；资源重载时清空；
+- `clientDisplayModelCache`：默认 `false`，block display 的 block state 不变时直接复用上一帧的模型解析结果；资源重载时清空；
 - `clientSkipStaticDisplayEntityTicks`：默认 `true`，跳过没有待处理更新且没有插值的静止展示实体 tick；有数据更新或插值时仍正常 tick；
 - `clientSignMaxCount`：每帧最多提取/提交的告示牌文字数量，默认 `1024`；在 `extractVisibleBlockEntities` 之前按距离选出最近的一批，未入选的告示牌方块实体不会执行 `extractRenderState`；告示牌板子属于地形 chunk 网格，仍然全部显示；`0` 关闭限制（全部文字都提取，32768 个告示牌时 CPU 开销很大）；
 - 玩家和没有 `entityType` 的 render state 永不剔除；

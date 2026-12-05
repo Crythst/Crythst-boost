@@ -197,7 +197,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `clientNameTagMaxDistance` | 实验：跳过该距离外的实体 name tag 提交，单位方块；玩家永不剔除，`0` 保持 vanilla（默认 48） |
 | `clientSignMaxDistance` | 告示牌/悬挂告示牌专用距离上限；`0` 不额外限制（默认 0） |
 | `clientDisplayGroupBake` | 实验：把静止 Axiom 骑乘树中的 block display 烘焙成组局部网格，每 RenderType 一次提交；默认开，异常时关掉 |
-| `clientDisplayModelCache` | 复用 block display 未变化方块状态的已解析模型；默认开，异常时可关闭 |
+| `clientDisplayModelCache` | 实验：复用 block display 未变化方块状态的已解析模型；默认关（早期版本有 `modelParts` 为空的问题） |
 | `clientSkipStaticDisplayEntityTicks` | 跳过完全静止的展示实体 tick（无待处理更新、无插值）；默认开，精细模型场景减少每 tick 开销 |
 | `clientSignMaxCount` | 每帧最多提取/提交的告示牌文字数量，提取前按距离保留最近的一批；空白告示牌直接跳过；告示牌板子属于地形，不受影响；`0` 关闭（默认 1024） |
 | `clientTextGpuTransform` | 实验：Vulkan-only，把 HUD/界面文本和告示牌等世界文本 glyph 的位置矩阵从 CPU 移到 GPU compute，在 staged vertex buffer 上原地变换；每帧阻塞同步，OpenGL/其他后端自动回退 vanilla，默认开启 |
