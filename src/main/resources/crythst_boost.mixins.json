@@ -25,6 +25,7 @@
     "client.GlyphRenderStateMixin",
     "client.GuiRendererTextGpuMixin",
     "client.GuiTextRenderStateMixin",
+    "client.ItemFeatureRendererQuadMixin",
     "client.LevelBlockEntityTickMixin",
     "client.LevelExtractorMixin",
     "client.ModelFeatureRendererGpuMixin",
