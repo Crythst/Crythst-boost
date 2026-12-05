@@ -132,7 +132,18 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 - **当前默认行为**：`nativeWireSourceOrder=false`；Rust 顺序实现只作为精确性对照/后续基础，因为实测 JNI + 数组开销略大于 Java `HashSet`。
 - **未启用**：固定点求解器没有替换默认 evaluator 的逐导线传播；它的最终状态与测试一致，但不声称复刻 42 次 NC 回调的 micro-timing。要启用必须做逐回调序列对拍。
 
-## 9. 实验：导线更新 epoch 缓存
+## 9. 实验：callback 级 wire cache
+
+`nativeWireCallbackCache=true` 时，Rust 在调度阶段对目标为红石线的 `neighborChanged` 做 section 版本签名检查：
+
+- 每次 `setBlock` 递增所在 section 版本；
+- 导线的签名由周围 3×3×3 section 版本组成；
+- 签名与上次回调相同 → 直接跳过整个 `neighborChanged`，连 `canSurvive`/target 计算都不进入；
+- 签名变化才执行原版回调。
+
+结果：`executed` 从 813 万降到 511 万（约 -37%），但 31×31 压力总耗时 47.12 vs 47.2 ms/toggle，变化很小；原因是剩余成本在非导线回调、信号查询和状态读取。默认关闭。
+
+## 10. 实验：导线更新 epoch 缓存
 
 `cacheWireUpdates` 在 `DefaultRedstoneWireEvaluator` 外再包一层：每个 section 维护版本号，导线缓存签名由周围 3×3×3 个 section 的版本组成；签名未变时直接使用缓存 target，不再调用 `getBlockSignal`/`getIncomingWireSignal`。
 
@@ -140,7 +151,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 - 实测 31×31 红石线 200 tick：开启 48.36 ms/toggle，关闭 47.2 ms/toggle；27 个 section 版本查询 + 命中率低，反而略慢；
 - 默认关闭。下一步应改成更精确/更低开销的依赖版本（位置级或 callback 级），而不是继续加 section 查询。
 
-## 10. 实验：native 导线 target（状态镜像）
+## 11. 实验：native 导线 target（状态镜像）
 
 `nativeWireTarget=true` 时，Rust 用 section state 镜像 + state flags + wire power 表计算：
 
@@ -150,7 +161,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 语义上 target 计算与原版一致；但实测 31×31 红石线 200 tick：native target 47.89 ms/toggle，baseline 47.2 ms/toggle，仍无收益。原因是 target 计算本身占比较小，主要成本仍是 42 次 NC 回调和逐导线传播；JNI 调用也可能抵消节省。默认关闭。
 
-## 11. 实验：native 导线网络求解
+## 12. 实验：native 导线网络求解
 
 `nativeWireNetwork=true` 时，`NativeWireNetworkEvaluator`：
 
@@ -163,7 +174,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 **限制**：批量应用改变了 vanilla 逐导线交错更新的 micro-timing；因此默认关闭，不能宣称与 vanilla 逐回调一致。默认 evaluator 仍是原版；要默认开启必须先做逐回调序列对拍。
 
-## 12. 可选计划刻 next-index
+## 13. 可选计划刻 next-index
 
 `nativeScheduledTicks` 只替换 `LevelTicks.sortContainersToTick` 的候选集合扫描，不替换：
 
@@ -183,7 +194,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 默认关闭；在计划刻对拍套件完成前不要默认开启。
 
-## 13. 端到端自测
+## 14. 端到端自测
 
 `/crythstboost selftest`：
 
@@ -197,7 +208,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 这不是完整的 tick-by-tick trace，但能在真实服务端上捕获绝大多数集成回归。
 
-## 14. 已知非玩法差异
+## 15. 已知非玩法差异
 
 1. 上述 debug listener 的全空气 Multi 极端情况；
 2. 达到链式上限时没有打印同样的 error 日志；

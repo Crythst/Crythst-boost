@@ -128,6 +128,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "nativeWireNetwork": false,
   "cacheWireUpdates": false,
   "nativeWireTarget": false,
+  "nativeWireCallbackCache": false,
   "maxChainedUpdatesOverride": -1,
   "logEngineErrors": true,
   "debugStats": false,
@@ -146,6 +147,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `nativeWireNetwork` | 实验：Rust 求解有界导线网络并批量应用功率；最终状态随机对拍通过，但不保证逐回调 micro-timing，默认关 |
 | `cacheWireUpdates` | 实验：同一导线在无方块写入时跳过重复功率计算；实测 31×31 红石线几乎无收益，默认关 |
 | `nativeWireTarget` | 实验：用 native section 状态镜像计算 redstone wire target；未知 section/信号源回退 Java，实测当前压力场景无收益，默认关 |
+| `nativeWireCallbackCache` | 实验：section 未变化时连导线 `neighborChanged` 整个回调都跳过；executed 降约 37%，但 31×31 压力总耗时变化很小，默认关 |
 | `maxChainedUpdatesOverride` | `-1` 使用 Minecraft 传入的链式上限；不建议改 |
 | `logEngineErrors` | native 失败时是否打印堆栈 |
 | `debugStats` | `/crythstboost status` 显示更多计数 |

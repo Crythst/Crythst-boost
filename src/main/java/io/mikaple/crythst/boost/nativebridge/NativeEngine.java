@@ -58,9 +58,9 @@ public final class NativeEngine {
         this.input = allocate(INITIAL_RECORDS);
         this.output = ByteBuffer.allocateDirect(UpdateRecord.BYTES).order(ByteOrder.nativeOrder());
         this.statsBuffer = ByteBuffer.allocateDirect(NativeStats.BYTES).order(ByteOrder.nativeOrder());
-        boolean mirrorStates = skipNoop || config.nativeWireTarget;
+        boolean mirrorStates = skipNoop || config.nativeWireTarget || config.nativeWireCallbackCache;
         this.sections = new SectionMirror(level, handle, mirrorStates);
-        if (skipNoop || config.nativeWireTarget) {
+        if (skipNoop || config.nativeWireTarget || config.nativeWireCallbackCache) {
             int result = NativeBridge.setStateFlags(handle, BlockStateFlags.build());
             if (result == 0) {
                 result = NativeBridge.setStatePowers(handle, BlockStateFlags.buildPowers());
@@ -70,6 +70,7 @@ public final class NativeEngine {
                         + "native wire target/no-op fast paths will fall back");
             }
         }
+        NativeBridge.setWireCallbackCache(handle, config.nativeWireCallbackCache);
     }
 
     public ServerLevel level() {

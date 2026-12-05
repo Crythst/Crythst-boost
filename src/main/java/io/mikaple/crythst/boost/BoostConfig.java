@@ -65,6 +65,11 @@ public final class BoostConfig {
      */
     public boolean nativeWireTarget = false;
     /**
+     * Callback-level cache: skip a redstone-wire neighbourChanged when no
+     * block write happened in its surrounding sections since the last one.
+     */
+    public boolean nativeWireCallbackCache = false;
+    /**
      * Skip duplicate redstone-wire target recomputations when no block write
      * happened since the previous computation. Identical state write/order/
      * notification behaviour; only provable no-op recomputations are skipped.

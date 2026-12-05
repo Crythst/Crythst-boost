@@ -284,6 +284,7 @@ pub struct Engine {
     max_chained: i32,
     skip_air: bool,
     skip_noop: bool,
+    wire_callback_cache: bool,
     /// Whether `FeatureFlags.REDSTONE_EXPERIMENTS` is on for this level.
     redstone_experiments: bool,
     active: bool,
@@ -291,6 +292,8 @@ pub struct Engine {
     stack: Vec<Pending>,
     added: Vec<Pending>,
     sections: HashMap<SectionKey, SectionData>,
+    section_versions: HashMap<SectionKey, u64>,
+    wire_signatures: HashMap<i64, u64>,
     /// Indexed by global block-state id. Zero means "unknown, execute".
     state_flags: Vec<u8>,
     /// `RedstoneWireBlock.POWER` for wire states, zero otherwise.
@@ -309,12 +312,15 @@ impl Engine {
             max_chained,
             skip_air,
             skip_noop,
+            wire_callback_cache: false,
             redstone_experiments,
             active: false,
             count: 0,
             stack: Vec::with_capacity(64),
             added: Vec::with_capacity(64),
             sections: HashMap::new(),
+            section_versions: HashMap::new(),
+            wire_signatures: HashMap::new(),
             state_flags: Vec::new(),
             state_powers: Vec::new(),
             stats: Stats::default(),
@@ -337,6 +343,10 @@ impl Engine {
 
     pub fn set_skip_noop(&mut self, skip_noop: bool) {
         self.skip_noop = skip_noop;
+    }
+
+    pub fn set_wire_callback_cache(&mut self, enabled: bool) {
+        self.wire_callback_cache = enabled;
     }
 
     pub fn set_state_flags(&mut self, flags: Vec<u8>) {
@@ -399,11 +409,14 @@ impl Engine {
     }
 
     pub fn remove_section(&mut self, sx: i32, sy: i32, sz: i32) {
-        self.sections.remove(&SectionKey {
+        let key = SectionKey {
             x: sx,
             y: sy,
             z: sz,
-        });
+        };
+        self.sections.remove(&key);
+        self.section_versions.remove(&key);
+        self.wire_signatures.clear();
         self.stats.sections = self.sections.len() as u64;
     }
 
@@ -417,6 +430,8 @@ impl Engine {
 
     pub fn clear_sections(&mut self) {
         self.sections.clear();
+        self.section_versions.clear();
+        self.wire_signatures.clear();
         self.stats.sections = 0;
     }
 
@@ -425,6 +440,7 @@ impl Engine {
     /// state when first needed.
     pub fn set_block(&mut self, pos: i64, state_id: u32, air: bool) {
         let key = SectionKey::from_pos(pos);
+        *self.section_versions.entry(key).or_insert(0) += 1;
         let index = local_index(pos);
         if let Some(data) = self.sections.get_mut(&key) {
             data.mask.set_solid(index, !air);
@@ -483,6 +499,52 @@ impl Engine {
         } else {
             None
         }
+    }
+
+    fn wire_signature(&self, pos: i64) -> u64 {
+        let base = SectionKey::from_pos(pos);
+        let mut signature = 0x9E3779B97F4A7C15u64;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    let version = self
+                        .section_versions
+                        .get(&SectionKey {
+                            x: base.x + dx,
+                            y: base.y + dy,
+                            z: base.z + dz,
+                        })
+                        .copied()
+                        .unwrap_or(0);
+                    signature ^= version
+                        .wrapping_add(0x9E3779B97F4A7C15)
+                        .wrapping_add(signature << 6)
+                        .wrapping_add(signature >> 2);
+                }
+            }
+        }
+        signature
+    }
+
+    /// Callback-level cache: if no block write happened in the 3x3x3 sections
+    /// around a wire since its previous callback, the wire's neighbourChanged
+    /// would recompute the same target and do nothing. Returns true to skip.
+    fn should_skip_wire_callback(&mut self, pos: i64) -> bool {
+        if !self.wire_callback_cache || self.redstone_experiments {
+            return false;
+        }
+        let Some(state_id) = self.state_at(pos) else {
+            return false;
+        };
+        if self.flags(state_id) & FLAG_REDSTONE_WIRE == 0 {
+            return false;
+        }
+        let signature = self.wire_signature(pos);
+        if self.wire_signatures.get(&pos) == Some(&signature) {
+            return true;
+        }
+        self.wire_signatures.insert(pos, signature);
+        false
     }
 
     /// Full native target calculation when no adjacent block can emit a signal.
@@ -688,6 +750,9 @@ impl Engine {
                     orientation,
                 } => {
                     self.stack.pop();
+                    if self.should_skip_wire_callback(pos) {
+                        continue;
+                    }
                     match self.air_at(pos) {
                         Air::Air => {
                             self.stats.skipped_air += 1;
@@ -720,6 +785,9 @@ impl Engine {
                     state_air,
                 } => {
                     self.stack.pop();
+                    if self.should_skip_wire_callback(pos) {
+                        continue;
+                    }
                     if state_air {
                         self.stats.skipped_air += 1;
                         continue;
@@ -836,6 +904,9 @@ impl Engine {
                         unreachable!()
                     };
                     let neighbor_pos = relative(pos, dir);
+                    if self.should_skip_wire_callback(neighbor_pos) {
+                        continue;
+                    }
                     let state_id = if self.skip_noop {
                         self.state_at(neighbor_pos)
                     } else {

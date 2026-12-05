@@ -213,6 +213,20 @@ pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_s
 }
 
 #[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_setWireCallbackCache(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    enabled: jboolean,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        if let Some(engine) = engine_mut(handle) {
+            engine.set_wire_callback_cache(enabled != JNI_FALSE);
+        }
+    }));
+}
+
+#[no_mangle]
 pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_setStatePowers(
     env: JNIEnv,
     _class: JClass,

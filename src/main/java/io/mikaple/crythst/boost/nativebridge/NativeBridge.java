@@ -30,6 +30,8 @@ public final class NativeBridge {
 
     public static native int setStatePowers(long handle, byte[] powers);
 
+    public static native void setWireCallbackCache(long handle, boolean enabled);
+
     public static native int wireTargetPower(long handle, long packedPos, int blockSignal);
 
     public static native int wireTargetFull(long handle, long packedPos);
