@@ -85,6 +85,8 @@ public final class ClientDisplayGroupBake {
     private static boolean loggedReasonSummary;
     private static boolean loggedBakeSummary;
     private static boolean loggedResolveFailure;
+    private static final int VALIDATE_INTERVAL = 4;
+
     private static long frame;
     private static boolean runtimeFailed;
     private static Object lastLevel;
@@ -117,9 +119,20 @@ public final class ClientDisplayGroupBake {
     }
 
     public static void record(Entity entity, Object state) {
-        if (entity instanceof Display && state instanceof DisplayEntityRenderState displayState) {
-            STATES.put(entity, displayState);
+        if (!(entity instanceof Display) || !(state instanceof DisplayEntityRenderState displayState)) {
+            return;
         }
+        // Single displays never bake; baked members already have cached states.
+        if (!entity.isVehicle() && !entity.isPassenger()) {
+            return;
+        }
+        if (entity.isPassenger()) {
+            BakedGroup group = MEMBER_LOOKUP.get(entity);
+            if (group != null && group.valid) {
+                return;
+            }
+        }
+        STATES.put(entity, displayState);
     }
 
     public static BakedGroup member(DisplayEntityRenderState state) {
@@ -139,11 +152,35 @@ public final class ClientDisplayGroupBake {
         if (group == null) {
             return null;
         }
-        if (group.validatedFrame != frame) {
-            group.valid = validate(group);
-            group.validatedFrame = frame;
-        }
+        refresh(group);
         return group.valid ? group.memberStates.get(entity) : null;
+    }
+
+    private static void refresh(BakedGroup group) {
+        if (group.validatedFrame == frame) {
+            return;
+        }
+        long version = rootVersion(group.root);
+        if (group.valid && frame - group.lastFullValidationFrame < VALIDATE_INTERVAL
+                && version == group.rootVersion) {
+            group.validatedFrame = frame;
+            return;
+        }
+        group.valid = validate(group);
+        group.validatedFrame = frame;
+        group.lastFullValidationFrame = frame;
+        group.rootVersion = version;
+    }
+
+    private static long rootVersion(Entity root) {
+        long hash = System.identityHashCode(root);
+        if (root instanceof Display display) {
+            hash = hash * 31L + System.identityHashCode(display.renderState());
+            hash = hash * 31L + Float.floatToIntBits(display.getYRot());
+            hash = hash * 31L + Float.floatToIntBits(display.getXRot());
+        }
+        hash = hash * 31L + root.getPassengers().size();
+        return hash;
     }
 
     public static void build() {
@@ -199,8 +236,50 @@ public final class ClientDisplayGroupBake {
         int bakedEntities = 0;
         int leftVanilla = 0;
         Map<String, Integer> reasons = new HashMap<>();
+        IdentityHashMap<Entity, Boolean> validRoots = new IdentityHashMap<>();
+
+        // Reuse already-valid bakes first; this also lets us skip their whole
+        // subtree while bucketing the remaining entities.
+        for (BakedGroup group : CACHE.values()) {
+            Entity root = group.root;
+            if (root == null || root.isRemoved() || !STATES.containsKey(root)) {
+                continue;
+            }
+            refresh(group);
+            if (!group.valid) {
+                continue;
+            }
+            DisplayEntityRenderState rootState = STATES.get(root);
+            ROOTS.put(rootState, group);
+            validRoots.put(root, Boolean.TRUE);
+            for (Entity member : group.memberList) {
+                DisplayEntityRenderState memberState = group.memberStates.get(member);
+                if (memberState != null) {
+                    MEMBERS.put(memberState, group);
+                }
+            }
+            if (!loggedReuse) {
+                loggedReuse = true;
+                CrythstBoost.LOGGER.info(
+                        "Reusing baked display group: {} members, {} render types",
+                        group.memberList.size(), group.meshes.size());
+            }
+            bakedGroups++;
+            bakedEntities += group.memberList.size();
+            leftVanilla += group.totalDisplays - group.memberList.size();
+        }
+
         for (Map.Entry<Entity, DisplayEntityRenderState> entry : STATES.entrySet()) {
-            Entity root = entry.getKey().getRootVehicle();
+            Entity entity = entry.getKey();
+            // Single-entity groups can never be baked; skip them before the
+            // root lookup.
+            if (!entity.isVehicle() && !entity.isPassenger()) {
+                continue;
+            }
+            Entity root = entity.getRootVehicle();
+            if (validRoots.containsKey(root)) {
+                continue;
+            }
             groups.computeIfAbsent(root, ignored -> new ArrayList<>()).add(entry);
         }
 
@@ -217,33 +296,6 @@ public final class ClientDisplayGroupBake {
                 reject(reasons, group.getValue().size() >= 2
                         ? "root-missing-or-not-display" : "too-small");
                 continue;
-            }
-
-            BakedGroup cached = CACHE.get(rootEntity);
-            if (cached != null) {
-                if (cached.validatedFrame != frame) {
-                    cached.valid = validate(cached);
-                    cached.validatedFrame = frame;
-                }
-                if (cached.valid) {
-                    if (!loggedReuse) {
-                        loggedReuse = true;
-                        CrythstBoost.LOGGER.info(
-                                "Reusing baked display group: {} members, {} render types",
-                                cached.memberList.size(), cached.meshes.size());
-                    }
-                    bakedGroups++;
-                    bakedEntities += cached.memberList.size();
-                    leftVanilla += group.getValue().size() - cached.memberList.size();
-                    ROOTS.put(rootState, cached);
-                    for (Entity member : cached.memberList) {
-                        DisplayEntityRenderState memberState = cached.memberStates.get(member);
-                        if (memberState != null) {
-                            MEMBERS.put(memberState, cached);
-                        }
-                    }
-                    continue;
-                }
             }
 
             if (!isFixed(rootState)) {
@@ -302,10 +354,12 @@ public final class ClientDisplayGroupBake {
                 }
                 bake.valid = true;
                 bake.validatedFrame = frame;
+                bake.lastFullValidationFrame = frame;
+                bake.rootVersion = rootVersion(rootEntity);
             }
             bakedGroups++;
             bakedEntities += bake.memberList.size();
-            leftVanilla += group.getValue().size() - bake.memberList.size();
+            leftVanilla += bake.totalDisplays - bake.memberList.size();
             ROOTS.put(rootState, bake);
             for (Map.Entry<Entity, DisplayEntityRenderState> entry : entries) {
                 if (bake.bakedMembers.contains(entry.getKey())) {
@@ -824,7 +878,8 @@ public final class ClientDisplayGroupBake {
 
         long dataVersion = dataVersion(rootEntity, memberList);
         return new BakedGroup(rootEntity, new Quaternionf(rootOrientation), meshes, memberList,
-                bakedMembers, memberStates, totalDisplays, totalBlocks, dataVersion, stamp);
+                bakedMembers, memberStates, totalDisplays, totalBlocks,
+                rootEntity.getPassengers().size(), dataVersion, stamp);
     }
 
     private static void addQuad(MeshBuilder mesh, PoseStack.Pose pose, BakedQuad quad,
@@ -870,8 +925,7 @@ public final class ClientDisplayGroupBake {
         if (root == null || root.isRemoved()) {
             return false;
         }
-        int[] counts = treeCounts(collectTree(root));
-        if (counts[0] != group.totalDisplays || counts[1] != group.totalBlocks) {
+        if (root.getPassengers().size() != group.directPassengers) {
             return false;
         }
         for (Entity member : group.memberList) {
@@ -990,16 +1044,20 @@ public final class ClientDisplayGroupBake {
         private final IdentityHashMap<Entity, DisplayEntityRenderState> memberStates;
         private final int totalDisplays;
         private final int totalBlocks;
+        private final int directPassengers;
         private final long dataVersion;
         private final long stamp;
         private long validatedFrame = -1;
+        private long lastFullValidationFrame = -1000;
+        private long rootVersion;
         private boolean valid;
 
         private BakedGroup(Entity root, Quaternionf rootOrientation,
                            Map<RenderType, MeshBuilder> meshes, List<Entity> memberList,
                            Set<Entity> bakedMembers,
                            IdentityHashMap<Entity, DisplayEntityRenderState> memberStates,
-                           int totalDisplays, int totalBlocks, long dataVersion, long stamp) {
+                           int totalDisplays, int totalBlocks, int directPassengers,
+                           long dataVersion, long stamp) {
             this.root = root;
             this.rootOrientation = rootOrientation;
             this.meshes = meshes;
@@ -1008,6 +1066,7 @@ public final class ClientDisplayGroupBake {
             this.memberStates = memberStates;
             this.totalDisplays = totalDisplays;
             this.totalBlocks = totalBlocks;
+            this.directPassengers = directPassengers;
             this.dataVersion = dataVersion;
             this.stamp = stamp;
         }

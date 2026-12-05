@@ -8,10 +8,13 @@ import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.util.Util;
 import net.minecraft.world.phys.Vec3;
 import io.mikaple.crythst.boost.mixin.client.DisplayTickStateAccessor;
 
 import java.util.ArrayDeque;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Additional client-side entity culling on top of vanilla's frustum and
@@ -23,6 +26,14 @@ import java.util.ArrayDeque;
  * behaviour because it is the most visible option.</p>
  */
 public final class ClientEntityCulling {
+    private static final long STATIC_CACHE_MILLIS = 50L;
+
+    private record StaticCheck(double x, double y, double z, float yaw, float pitch,
+                               long time, boolean result) {
+    }
+
+    private static final Map<Entity, StaticCheck> STATIC_CHECKS = new WeakHashMap<>();
+
     private ClientEntityCulling() {
     }
 
@@ -73,10 +84,21 @@ public final class ClientEntityCulling {
         if (!(entity instanceof Display display)) {
             return false;
         }
+        long now = Util.getMillis();
+        StaticCheck cached = STATIC_CHECKS.get(display);
+        if (cached != null && now - cached.time < STATIC_CACHE_MILLIS
+                && cached.x == display.getX() && cached.y == display.getY()
+                && cached.z == display.getZ() && cached.yaw == display.getYRot()
+                && cached.pitch == display.getXRot()) {
+            return cached.result;
+        }
         // Axiom-style groups make displays ride each other, so a static group
         // root is a non-passenger vehicle. Skip it only when its entire
         // passenger tree is made of static displays.
-        return isStaticDisplayTree(display);
+        boolean result = isStaticDisplayTree(display);
+        STATIC_CHECKS.put(display, new StaticCheck(display.getX(), display.getY(),
+                display.getZ(), display.getYRot(), display.getXRot(), now, result));
+        return result;
     }
 
     private static boolean isStaticDisplayTree(Display root) {
