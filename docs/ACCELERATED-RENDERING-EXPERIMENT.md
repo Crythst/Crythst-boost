@@ -1,0 +1,49 @@
+# Accelerated Rendering 风格 GPU 变换实验
+
+分支：`experiment/accelerated-rendering-prototype`
+
+## 结论
+
+把“模型空间顶点 + 每个实例/实体的矩阵”交给 compute shader 批量变换，在纯变换环节可以获得明显收益：
+
+- 8.39M 次变换：CPU 单线程约 26.7–34.9 ms/frame，GPU 约 3.0–4.0 ms/frame，约 **7–10×**；
+- 16.78M 次变换：CPU 66.749 ms/frame，GPU 5.187 ms/frame，约 **12.87×**；
+- 与 CPU 参考结果逐项比较，`max_error = 0`。
+
+测试环境：AMD Radeon 集成显卡，Mesa 26.3.1，OpenGL 4.6，headless EGL。
+
+## 实验代码
+
+`tools/ar-compute/`
+
+- `transform.comp`：OpenGL 4.6 compute shader；
+- `main.c`：创建 headless EGL 上下文、上传顶点/矩阵、dispatch、GPU 计时、CPU 参考和结果校验；
+- `run.sh`：编译并运行。
+
+```sh
+glslangValidator tools/ar-compute/transform.comp
+tools/ar-compute/run.sh 256 65536 5
+```
+
+这不启动 Minecraft 客户端，也不创建可见窗口。
+
+## 与 Accelerated Rendering 的关系
+
+AR 的核心不是“实体距离剔除”，而是：
+
+1. 缓存变换前的顶点/网格；
+2. 每个 draw/实体只记录矩阵；
+3. compute shader 并行变换位置和法线；
+4. 可选的 GPU 朝向剔除；
+5. 再走原版 RenderType/shader 绘制。
+
+本实验验证了第 1–3 步的数学和性能基础。
+
+## 尚未完成
+
+- 没有接入 Minecraft 26.3 的 `SubmitNodeCollector` / `RenderTypeFeatureRenderer`；
+- 没有顶点上传、材质合批、光照、阴影、name tag 和最终 draw；
+- 没有 AR 的朝向剔除、Iris shader override 和 mod 兼容层；
+- 不优化实体 AI、碰撞、网络或 tick。
+
+真正接入需要修改渲染提交路径：缓存模型空间 mesh、追加 per-draw 矩阵、把 compute 结果写进帧内 vertex arena，并保持原 RenderType 的顺序。这是一次大于普通 mixin 的渲染器改造，应继续放在实验分支并加独立开关。

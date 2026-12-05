@@ -1,0 +1,37 @@
+#version 460 core
+
+struct Vertex {
+    vec4 position;
+};
+
+layout(local_size_x = 128) in;
+
+layout(std430, binding = 0) readonly buffer InVertices {
+    Vertex inVertices[];
+};
+
+layout(std430, binding = 1) readonly buffer Transforms {
+    mat4 transforms[];
+};
+
+layout(std430, binding = 2) writeonly buffer OutVertices {
+    Vertex outVertices[];
+};
+
+layout(location = 0) uniform uint vertexCount;
+layout(location = 1) uniform uint instanceCount;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    uint total = vertexCount * instanceCount;
+
+    if (index >= total) {
+        return;
+    }
+
+    uint instance = index / vertexCount;
+    uint vertex = index - instance * vertexCount;
+
+    outVertices[index].position =
+        transforms[instance] * inVertices[vertex].position;
+}
