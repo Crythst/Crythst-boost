@@ -76,6 +76,10 @@ impl WireGraph {
         self.powers.is_empty()
     }
 
+    pub fn positions(&self, output: &mut Vec<i64>) {
+        output.extend(self.powers.keys().copied());
+    }
+
     pub fn clear(&mut self) {
         self.powers.clear();
         self.dirty.clear();

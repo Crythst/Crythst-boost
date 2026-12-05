@@ -61,8 +61,8 @@ public final class NativeEngine {
         this.statsBuffer = ByteBuffer.allocateDirect(NativeStats.BYTES).order(ByteOrder.nativeOrder());
         boolean mirrorStates = skipNoop || config.nativeWireTarget
                 || config.nativeWireCallbackCache || config.nativeWireGraph;
-        this.sections = new SectionMirror(level, handle, mirrorStates);
         this.wireGraphEnabled = config.nativeWireGraph;
+        this.sections = new SectionMirror(level, handle, mirrorStates, wireGraphEnabled);
         if (skipNoop || config.nativeWireTarget || config.nativeWireCallbackCache
                 || config.nativeWireGraph) {
             int result = NativeBridge.setStateFlags(handle, BlockStateFlags.build());
@@ -137,6 +137,19 @@ public final class NativeEngine {
             return -1;
         }
         return NativeBridge.wireGraphEnqueueBatch(handle, positions, count);
+    }
+
+    public int wireGraphPositions(long[] output) {
+        if (failed || destroyed || handle == 0) {
+            return -1;
+        }
+        return NativeBridge.wireGraphPositions(handle, output);
+    }
+
+    public void wireGraphRemove(long packedPos) {
+        if (!failed && !destroyed && handle != 0) {
+            NativeBridge.wireGraphRemove(handle, packedPos);
+        }
     }
 
     public int wireGraphDrain(ByteBuffer output, int capacity) {

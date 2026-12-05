@@ -50,12 +50,6 @@ public class NativeWireGraphEvaluator extends DefaultRedstoneWireEvaluator {
             super.updatePowerStrength(level, pos, state, orientation, skipShapeUpdates);
             return;
         }
-        // The graph only schedules live wires. Unsupported wires are handled
-        // by the vanilla shape/canSurvive path.
-        if (!state.canSurvive(level, pos)) {
-            super.updatePowerStrength(level, pos, state, orientation, skipShapeUpdates);
-            return;
-        }
         engine.wireGraphEnqueue(pos);
     }
 }

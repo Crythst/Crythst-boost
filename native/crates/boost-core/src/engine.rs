@@ -490,6 +490,16 @@ impl Engine {
         self.rebuild_wire_graph();
     }
 
+    pub fn wire_graph_positions(&self, output: &mut Vec<i64>) {
+        if self.wire_graph_enabled {
+            self.wire_graph.positions(output);
+        }
+    }
+
+    pub fn wire_graph_remove(&mut self, pos: i64) {
+        self.wire_graph.remove_wire(pos);
+    }
+
     pub fn wire_graph_enqueue(&mut self, pos: i64) {
         if self.wire_graph_enabled && self.wire_graph.is_wire(pos) {
             self.wire_graph.enqueue(pos);
