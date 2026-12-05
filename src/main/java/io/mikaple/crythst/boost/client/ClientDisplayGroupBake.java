@@ -72,6 +72,8 @@ public final class ClientDisplayGroupBake {
 
     private static Field reflectivePartsField;
     private static boolean loggedReflectiveField;
+    private static boolean loggedResolveSuccess;
+    private static boolean loggedResolveFailure;
     private static long frame;
     private static boolean runtimeFailed;
     private static Object lastLevel;
@@ -549,13 +551,32 @@ public final class ClientDisplayGroupBake {
                     .getBlockModelSet().get(blockState);
             model.update(resolved, blockState, DisplayRenderer.BLOCK_DISPLAY_CONTEXT, 42L);
             if (!(resolved instanceof CrythstBlockModelSnapshot snapshot)) {
+                if (!loggedResolveFailure) {
+                    loggedResolveFailure = true;
+                    CrythstBoost.LOGGER.warn(
+                            "Display model resolve: BlockModelRenderState is not a Crythst snapshot");
+                }
                 return null;
             }
-            return new ResolvedModel(modelParts(resolved), snapshot.crythstboost$renderType(),
+            List<BlockStateModelPart> parts = modelParts(resolved);
+            if (!loggedResolveSuccess) {
+                loggedResolveSuccess = true;
+                CrythstBoost.LOGGER.info(
+                        "Display model resolve OK: state={} empty={} parts={} rt={} special={}",
+                        blockState, resolved.isEmpty(),
+                        parts != null ? parts.size() : -1,
+                        snapshot.crythstboost$renderType(),
+                        snapshot.crythstboost$specialRenderer() != null);
+            }
+            return new ResolvedModel(parts, snapshot.crythstboost$renderType(),
                     snapshot.crythstboost$transformation(), snapshot.crythstboost$tintLayers(),
                     snapshot.crythstboost$specialRenderer(),
                     snapshot.crythstboost$blockLightCoords());
         } catch (Throwable t) {
+            if (!loggedResolveFailure) {
+                loggedResolveFailure = true;
+                CrythstBoost.LOGGER.error("Display model resolve failed", t);
+            }
             return null;
         }
     }
