@@ -8,6 +8,8 @@ import io.mikaple.crythst.boost.BoostConfig;
 import io.mikaple.crythst.boost.CrythstBoost;
 import io.mikaple.crythst.boost.mixin.client.DisplayTickStateAccessor;
 import it.unimi.dsi.fastutil.ints.IntList;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MeshView;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockModelRenderState;
@@ -21,6 +23,7 @@ import net.minecraft.client.renderer.special.SpecialModelRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
@@ -29,6 +32,7 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -71,8 +75,11 @@ public final class ClientDisplayGroupBake {
             new IdentityHashMap<>();
 
     private static Field reflectivePartsField;
+    private static Field reflectiveMeshField;
+    private static boolean loggedMeshField;
     private static boolean loggedReflectiveField;
     private static boolean loggedResolveSuccess;
+    private static boolean loggedFieldDump;
     private static boolean loggedResolveFailure;
     private static long frame;
     private static boolean runtimeFailed;
@@ -347,7 +354,8 @@ public final class ClientDisplayGroupBake {
                         ResolvedModel resolved = resolve(blockRenderState != null
                                 ? blockRenderState.blockState() : null);
                         if (resolved != null) {
-                            if (resolved.parts != null && !resolved.parts.isEmpty()) {
+                            if ((resolved.mesh != null && resolved.mesh.size() > 0)
+                                    || (resolved.parts != null && !resolved.parts.isEmpty())) {
                                 blockWithParts++;
                             }
                             if (resolved.specialRenderer != null) {
@@ -422,7 +430,8 @@ public final class ClientDisplayGroupBake {
                                 || resolved.renderType.hasBlending()
                                 || !resolved.renderType.format().equals(DefaultVertexFormat.ENTITY)
                                 || resolved.specialRenderer != null
-                                || resolved.parts == null || resolved.parts.isEmpty()) {
+                                || ((resolved.mesh == null || resolved.mesh.size() == 0)
+                                && (resolved.parts == null || resolved.parts.isEmpty()))) {
                             continue;
                         }
                         groupEligible++;
@@ -535,7 +544,85 @@ public final class ClientDisplayGroupBake {
         }
     }
 
-    private record ResolvedModel(List<BlockStateModelPart> parts, RenderType renderType,
+    private static MeshView mesh(BlockModelRenderState model) {
+        if (reflectiveMeshField == null) {
+            for (Field field : BlockModelRenderState.class.getDeclaredFields()) {
+                if (MeshView.class.isAssignableFrom(field.getType())) {
+                    field.setAccessible(true);
+                    reflectiveMeshField = field;
+                    break;
+                }
+            }
+            if (!loggedMeshField) {
+                loggedMeshField = true;
+                CrythstBoost.LOGGER.info("Display mesh fallback field: {}",
+                        reflectiveMeshField != null ? reflectiveMeshField.getName() : "none");
+            }
+        }
+        if (reflectiveMeshField == null) {
+            return null;
+        }
+        try {
+            return (MeshView) reflectiveMeshField.get(model);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static void dumpFields(Object object, String label) {
+        try {
+            Class<?> type = object.getClass();
+            StringBuilder out = new StringBuilder("Display field dump [")
+                    .append(label).append("] class=").append(type.getName());
+            for (Class<?> current = type; current != null && current != Object.class;
+                    current = current.getSuperclass()) {
+                for (Field field : current.getDeclaredFields()) {
+                    if (field.isSynthetic()) {
+                        continue;
+                    }
+                    field.setAccessible(true);
+                    Object value;
+                    try {
+                        value = field.get(object);
+                    } catch (Throwable t) {
+                        value = "<error>";
+                    }
+                    out.append("\n  ").append(current.getSimpleName()).append('.')
+                            .append(field.getName()).append(" : ")
+                            .append(field.getType().getName()).append(" = ")
+                            .append(describe(value));
+                }
+            }
+            CrythstBoost.LOGGER.info(out.toString());
+        } catch (Throwable t) {
+            CrythstBoost.LOGGER.warn("Display field dump failed: {}", label, t);
+        }
+    }
+
+    private static String describe(Object value) {
+        if (value == null) {
+            return "null";
+        }
+        if (value instanceof MeshView mesh) {
+            return "MeshView(" + mesh.getClass().getSimpleName() + ", size=" + mesh.size() + ")";
+        }
+        if (value instanceof java.util.Collection<?> collection) {
+            return collection.getClass().getSimpleName() + "(size=" + collection.size() + ")";
+        }
+        if (value instanceof IntList list) {
+            return "IntList(size=" + list.size() + ")";
+        }
+        if (value instanceof Matrix4fc) {
+            return "Matrix4fc";
+        }
+        if (value instanceof String string) {
+            return '"' + string + '"';
+        }
+        return String.valueOf(value);
+    }
+
+    private record ResolvedModel(List<BlockStateModelPart> parts, MeshView mesh,
+                                 RenderType renderType,
                                  Matrix4fc transformation, IntList tintLayers,
                                  SpecialModelRenderer<?> specialRenderer,
                                  int blockLightCoords) {
@@ -558,17 +645,24 @@ public final class ClientDisplayGroupBake {
                 }
                 return null;
             }
+            if (!loggedFieldDump) {
+                loggedFieldDump = true;
+                dumpFields(resolved, "BlockModelRenderState");
+                dumpFields(model, "BlockModel");
+            }
             List<BlockStateModelPart> parts = modelParts(resolved);
+            MeshView mesh = mesh(resolved);
             if (!loggedResolveSuccess) {
                 loggedResolveSuccess = true;
                 CrythstBoost.LOGGER.info(
-                        "Display model resolve OK: state={} empty={} parts={} rt={} special={}",
+                        "Display model resolve OK: state={} empty={} parts={} mesh={} rt={} special={}",
                         blockState, resolved.isEmpty(),
                         parts != null ? parts.size() : -1,
+                        mesh != null ? mesh.size() : -1,
                         snapshot.crythstboost$renderType(),
                         snapshot.crythstboost$specialRenderer() != null);
             }
-            return new ResolvedModel(parts, snapshot.crythstboost$renderType(),
+            return new ResolvedModel(parts, mesh, snapshot.crythstboost$renderType(),
                     snapshot.crythstboost$transformation(), snapshot.crythstboost$tintLayers(),
                     snapshot.crythstboost$specialRenderer(),
                     snapshot.crythstboost$blockLightCoords());
@@ -627,10 +721,15 @@ public final class ClientDisplayGroupBake {
             var blockRenderState = blockDisplay.blockRenderState();
             ResolvedModel resolved = resolve(blockRenderState != null
                     ? blockRenderState.blockState() : null);
-            if (resolved == null || resolved.parts == null || resolved.parts.isEmpty()
-                    || resolved.renderType == null || resolved.renderType.hasBlending()
+            if (resolved == null || resolved.renderType == null
+                    || resolved.renderType.hasBlending()
                     || !resolved.renderType.format().equals(DefaultVertexFormat.ENTITY)
                     || resolved.specialRenderer != null) {
+                continue;
+            }
+            boolean hasMesh = resolved.mesh != null && resolved.mesh.size() > 0;
+            boolean hasParts = resolved.parts != null && !resolved.parts.isEmpty();
+            if (!hasMesh && !hasParts) {
                 continue;
             }
             List<BlockStateModelPart> parts = resolved.parts;
@@ -649,17 +748,23 @@ public final class ClientDisplayGroupBake {
             instance.setLightCoords(light);
             IntList tints = resolved.tintLayers;
 
-            MeshBuilder mesh = meshes.computeIfAbsent(renderType, ignored -> new MeshBuilder());
+            MeshBuilder meshBuilder = meshes.computeIfAbsent(renderType, ignored -> new MeshBuilder());
             pose.setIdentity();
             pose.mulPose(local);
-            for (BlockStateModelPart part : parts) {
-                for (Direction direction : DIRECTIONS) {
-                    for (BakedQuad quad : part.getQuads(direction)) {
-                        addQuad(mesh, pose, quad, tints, instance);
+            if (hasMesh) {
+                int submitLight = light;
+                resolved.mesh.forEach(quad ->
+                        addMeshQuad(meshBuilder, pose, quad, tints, submitLight));
+            } else {
+                for (BlockStateModelPart part : parts) {
+                    for (Direction direction : DIRECTIONS) {
+                        for (BakedQuad quad : part.getQuads(direction)) {
+                            addQuad(meshBuilder, pose, quad, tints, instance);
+                        }
                     }
-                }
-                for (BakedQuad quad : part.getQuads(null)) {
-                    addQuad(mesh, pose, quad, tints, instance);
+                    for (BakedQuad quad : part.getQuads(null)) {
+                        addQuad(meshBuilder, pose, quad, tints, instance);
+                    }
                 }
             }
             bakedMembers.add(entity);
@@ -680,6 +785,34 @@ public final class ClientDisplayGroupBake {
                 : -1;
         instance.setColor(color);
         mesh.putBakedQuad(pose, quad, instance);
+    }
+
+    private static void addMeshQuad(MeshBuilder mesh, PoseStack.Pose pose, QuadView quad,
+                                    IntList tints, int submitLight) {
+        int tintIndex = quad.tintIndex();
+        int tint = tints != null && tintIndex >= 0 && tintIndex < tints.size()
+                ? tints.getInt(tintIndex)
+                : -1;
+        boolean emissive = quad.emissive();
+        Vector3fc faceNormal = quad.faceNormal();
+        Vector3f position = new Vector3f();
+        Vector3f normal = new Vector3f();
+        for (int vertex = 0; vertex < 4; vertex++) {
+            pose.pose().transformPosition(quad.x(vertex), quad.y(vertex), quad.z(vertex),
+                    position);
+            if (quad.hasNormal(vertex)) {
+                pose.transformNormal(quad.normalX(vertex), quad.normalY(vertex),
+                        quad.normalZ(vertex), normal);
+            } else {
+                pose.transformNormal(faceNormal.x(), faceNormal.y(), faceNormal.z(), normal);
+            }
+            int color = ARGB.multiply(quad.color(vertex), tint);
+            int light = emissive ? 15728880
+                    : LightCoordsUtil.max(quad.lightmap(vertex), submitLight);
+            mesh.addVertex(position.x, position.y, position.z, color,
+                    quad.u(vertex), quad.v(vertex), OverlayTexture.NO_OVERLAY, light,
+                    normal.x, normal.y, normal.z);
+        }
     }
 
     private static boolean validate(BakedGroup group) {
