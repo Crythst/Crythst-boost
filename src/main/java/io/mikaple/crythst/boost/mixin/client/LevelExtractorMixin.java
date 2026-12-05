@@ -4,15 +4,18 @@ import io.mikaple.crythst.boost.BoostConfig;
 import io.mikaple.crythst.boost.client.ClientSignVisibilityBudget;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTypes;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.ArrayList;
@@ -33,6 +36,14 @@ import java.util.Set;
 public abstract class LevelExtractorMixin {
     @Shadow
     private LevelRenderer levelRenderer;
+
+    @Redirect(method = "extractVisibleBlockEntities",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/chunk/SectionMesh;"
+                            + "getRenderableBlockEntities()Ljava/util/List;"))
+    private static List<BlockEntity> crythstboost$filterSectionMesh(SectionMesh mesh) {
+        return ClientSignVisibilityBudget.visibleBlockEntities(mesh);
+    }
 
     @Inject(method = "extractVisibleBlockEntities", at = @At("HEAD"))
     private void crythstboost$beginSignBudget(Camera camera, float partialTick,

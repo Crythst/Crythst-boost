@@ -2,6 +2,7 @@ package io.mikaple.crythst.boost.client;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
@@ -31,7 +32,8 @@ import java.util.Set;
  * text submissions.</p>
  */
 public final class ClientSignVisibilityBudget {
-    private record Candidate(BlockEntity blockEntity, double distanceSqr) {
+    private record Candidate(BlockEntity blockEntity, SectionMesh mesh,
+                             double distanceSqr) {
     }
 
     private static final Comparator<Candidate> FARTHEST_FIRST =
@@ -39,6 +41,8 @@ public final class ClientSignVisibilityBudget {
 
     /** {@code null} means no budget is active and every sign is allowed. */
     private static Set<BlockEntity> allowed;
+    /** Section meshes that contain at least one selected sign. */
+    private static Set<SectionMesh> allowedMeshes;
 
     private ClientSignVisibilityBudget() {
     }
@@ -49,6 +53,7 @@ public final class ClientSignVisibilityBudget {
      */
     public static void begin(Camera camera, LevelRenderer levelRenderer, int limit) {
         allowed = null;
+        allowedMeshes = null;
         if (limit <= 0) {
             return;
         }
@@ -56,8 +61,8 @@ public final class ClientSignVisibilityBudget {
         PriorityQueue<Candidate> nearest =
                 new PriorityQueue<>(Math.max(1, limit + 1), FARTHEST_FIRST);
         for (SectionRenderDispatcher.RenderSection section : levelRenderer.visibleSections()) {
-            List<BlockEntity> blockEntities =
-                    section.getSectionMesh().getRenderableBlockEntities();
+            SectionMesh mesh = section.getSectionMesh();
+            List<BlockEntity> blockEntities = mesh.getRenderableBlockEntities();
             if (blockEntities.isEmpty()) {
                 continue;
             }
@@ -67,24 +72,41 @@ public final class ClientSignVisibilityBudget {
                 }
                 double distanceSqr = blockEntity.getBlockPos().distToCenterSqr(cameraPos);
                 if (nearest.size() < limit) {
-                    nearest.add(new Candidate(blockEntity, distanceSqr));
+                    nearest.add(new Candidate(blockEntity, mesh, distanceSqr));
                 } else if (distanceSqr < nearest.peek().distanceSqr()) {
                     nearest.poll();
-                    nearest.add(new Candidate(blockEntity, distanceSqr));
+                    nearest.add(new Candidate(blockEntity, mesh, distanceSqr));
                 }
             }
         }
 
         Set<BlockEntity> selected =
                 Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<SectionMesh> selectedMeshes =
+                Collections.newSetFromMap(new IdentityHashMap<>());
         for (Candidate candidate : nearest) {
             selected.add(candidate.blockEntity());
+            selectedMeshes.add(candidate.mesh());
         }
         allowed = selected;
+        allowedMeshes = selectedMeshes;
     }
 
     public static void end() {
         allowed = null;
+        allowedMeshes = null;
+    }
+
+    /**
+     * Redirect target for {@code SectionMesh.getRenderableBlockEntities()}.
+     * Sections without a selected sign return an empty list so vanilla skips
+     * the per-block-entity extraction loop for them entirely.
+     */
+    public static List<BlockEntity> visibleBlockEntities(SectionMesh mesh) {
+        if (allowedMeshes == null || allowedMeshes.contains(mesh)) {
+            return mesh.getRenderableBlockEntities();
+        }
+        return List.of();
     }
 
     /**
