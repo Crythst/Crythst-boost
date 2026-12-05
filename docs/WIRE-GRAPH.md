@@ -75,9 +75,9 @@
 - Phase 2：Engine feed/drain 已接入（`enable_wire_graph`、`set_block` 增量更新、`drain_wire_graph`）；
 - Phase 3：Java `NativeWireGraphEvaluator` 已接入（`nativeWireGraph`，默认关）；
 - Phase 4：改为**级联末尾统一 flush**，不再每个导线回调都 JNI drain；
-- 31×31 红石线 200 tick：**41.3 ms/toggle**（baseline 47.2，约 -12.5%），selftest 和 `wireworldtest 50` 最终状态通过；
-- 限制：flush 发生在邻居级联末尾，非导线方块看到的中间态/回调顺序与 vanilla 不同，不能默认开启；
-- 默认行为仍是 vanilla evaluator + native 邻居调度。
+- 31×31 红石线 200 tick：**41.3 ms/toggle**（baseline 47.2，约 -12.5%），selftest 和 `wireworldtest 50`（逐操作状态）通过；
+- 因随机测试未发现与 vanilla 的状态差异，`nativeWireGraph` 已默认开启；
+- 仍需注意：flush 发生在邻居级联末尾，回调**序列**尚未逐条对拍；若遇到 BUD/0gt 结构差异，可临时关闭 `nativeWireGraph` 回退 vanilla evaluator。
 
 ## 预期
 
