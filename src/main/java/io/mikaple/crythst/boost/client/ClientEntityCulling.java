@@ -11,6 +11,8 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.Vec3;
 import io.mikaple.crythst.boost.mixin.client.DisplayTickStateAccessor;
 
+import java.util.ArrayDeque;
+
 /**
  * Additional client-side entity culling on top of vanilla's frustum and
  * per-entity render-distance checks.
@@ -66,24 +68,41 @@ public final class ClientEntityCulling {
         if (!(entity instanceof Display display)) {
             return false;
         }
-        if (display.isPassenger() || display.isVehicle() || display.renderState() == null) {
-            return false;
-        }
-        if (!(display instanceof DisplayTickStateAccessor state)) {
-            return false;
-        }
-        if (state.crythstboost$updateRenderState()
-                || state.crythstboost$updateStartTick()
-                || state.crythstboost$updateInterpolationDuration()) {
-            return false;
-        }
-        if (display.getInterpolation().hasActiveInterpolation()) {
-            return false;
-        }
-        int duration = state.crythstboost$activeInterpolationDuration();
-        if (duration > 0
-                && display.tickCount - state.crythstboost$interpolationStartTick() < duration) {
-            return false;
+        // Axiom-style groups make displays ride each other, so a static group
+        // root is a non-passenger vehicle. Skip it only when its entire
+        // passenger tree is made of static displays.
+        return isStaticDisplayTree(display);
+    }
+
+    private static boolean isStaticDisplayTree(Display root) {
+        ArrayDeque<Entity> stack = new ArrayDeque<>();
+        stack.push(root);
+        int visited = 0;
+        while (!stack.isEmpty()) {
+            Entity entity = stack.pop();
+            if (++visited > 200_000) {
+                return false;
+            }
+            if (!(entity instanceof Display display) || display.renderState() == null) {
+                return false;
+            }
+            if (!(display instanceof DisplayTickStateAccessor state)) {
+                return false;
+            }
+            if (state.crythstboost$updateRenderState()
+                    || state.crythstboost$updateStartTick()
+                    || state.crythstboost$updateInterpolationDuration()
+                    || display.getInterpolation().hasActiveInterpolation()) {
+                return false;
+            }
+            int duration = state.crythstboost$activeInterpolationDuration();
+            if (duration > 0
+                    && display.tickCount - state.crythstboost$interpolationStartTick() < duration) {
+                return false;
+            }
+            for (Entity passenger : display.getPassengers()) {
+                stack.push(passenger);
+            }
         }
         return true;
     }
