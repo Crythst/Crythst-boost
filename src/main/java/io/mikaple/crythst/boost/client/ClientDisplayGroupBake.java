@@ -35,8 +35,10 @@ import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
 import java.lang.reflect.Field;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -80,6 +82,8 @@ public final class ClientDisplayGroupBake {
     private static boolean loggedReflectiveField;
     private static boolean loggedResolveSuccess;
     private static boolean loggedFieldDump;
+    private static boolean loggedReasonSummary;
+    private static boolean loggedBakeSummary;
     private static boolean loggedResolveFailure;
     private static long frame;
     private static boolean runtimeFailed;
@@ -156,9 +160,45 @@ public final class ClientDisplayGroupBake {
         }
     }
 
+    private static List<Entity> collectTree(Entity root) {
+        List<Entity> out = new ArrayList<>();
+        ArrayDeque<Entity> stack = new ArrayDeque<>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            Entity entity = stack.pop();
+            out.add(entity);
+            for (Entity passenger : entity.getPassengers()) {
+                stack.push(passenger);
+            }
+        }
+        return out;
+    }
+
+    private static int[] treeCounts(List<Entity> tree) {
+        int displays = 0;
+        int blocks = 0;
+        for (Entity entity : tree) {
+            if (entity instanceof Display) {
+                displays++;
+            }
+            if (entity instanceof Display.BlockDisplay) {
+                blocks++;
+            }
+        }
+        return new int[]{displays, blocks};
+    }
+
+    private static void reject(Map<String, Integer> reasons, String reason) {
+        reasons.merge(reason, 1, Integer::sum);
+    }
+
     private static void buildUnchecked(BoostConfig config) {
         IdentityHashMap<Entity, List<Map.Entry<Entity, DisplayEntityRenderState>>> groups =
                 new IdentityHashMap<>();
+        int bakedGroups = 0;
+        int bakedEntities = 0;
+        int leftVanilla = 0;
+        Map<String, Integer> reasons = new HashMap<>();
         for (Map.Entry<Entity, DisplayEntityRenderState> entry : STATES.entrySet()) {
             Entity root = entry.getKey().getRootVehicle();
             groups.computeIfAbsent(root, ignored -> new ArrayList<>()).add(entry);
@@ -174,6 +214,8 @@ public final class ClientDisplayGroupBake {
             Entity rootEntity = group.getKey();
             DisplayEntityRenderState rootState = STATES.get(rootEntity);
             if (rootState == null || !(rootEntity instanceof Display) || rootEntity.isRemoved()) {
+                reject(reasons, group.getValue().size() >= 2
+                        ? "root-missing-or-not-display" : "too-small");
                 continue;
             }
 
@@ -190,6 +232,9 @@ public final class ClientDisplayGroupBake {
                                 "Reusing baked display group: {} members, {} render types",
                                 cached.memberList.size(), cached.meshes.size());
                     }
+                    bakedGroups++;
+                    bakedEntities += cached.memberList.size();
+                    leftVanilla += group.getValue().size() - cached.memberList.size();
                     ROOTS.put(rootState, cached);
                     for (Entity member : cached.memberList) {
                         DisplayEntityRenderState memberState = cached.memberStates.get(member);
@@ -201,19 +246,20 @@ public final class ClientDisplayGroupBake {
                 }
             }
 
-            if (!isFixed(rootState) || !isStatic(rootEntity, rootState)) {
+            if (!isFixed(rootState)) {
+                reject(reasons, "root-not-fixed");
+                continue;
+            }
+            if (!isStatic(rootEntity, rootState)) {
+                reject(reasons, "root-not-static");
                 continue;
             }
             List<Map.Entry<Entity, DisplayEntityRenderState>> entries = group.getValue();
             if (entries.size() < config.clientDisplayGroupBakeMinMembers) {
+                reject(reasons, "too-small");
                 continue;
             }
-            int expectedBlocks = 0;
-            for (Entity entity : rootEntity.getSelfAndPassengers().toList()) {
-                if (entity instanceof Display.BlockDisplay) {
-                    expectedBlocks++;
-                }
-            }
+            int expectedBlocks = treeCounts(collectTree(rootEntity))[1];
             int collectedBlocks = 0;
             for (Map.Entry<Entity, DisplayEntityRenderState> entry : entries) {
                 if (entry.getKey() instanceof Display.BlockDisplay) {
@@ -221,6 +267,7 @@ public final class ClientDisplayGroupBake {
                 }
             }
             if (collectedBlocks != expectedBlocks) {
+                reject(reasons, "missing-members");
                 continue;
             }
 
@@ -235,6 +282,7 @@ public final class ClientDisplayGroupBake {
                             MEMBER_LOOKUP.remove(member);
                         }
                     }
+                    reject(reasons, "no-eligible-members");
                     continue;
                 }
                 BakedGroup old = CACHE.put(rootEntity, bake);
@@ -255,12 +303,27 @@ public final class ClientDisplayGroupBake {
                 bake.valid = true;
                 bake.validatedFrame = frame;
             }
+            bakedGroups++;
+            bakedEntities += bake.memberList.size();
+            leftVanilla += group.getValue().size() - bake.memberList.size();
             ROOTS.put(rootState, bake);
             for (Map.Entry<Entity, DisplayEntityRenderState> entry : entries) {
                 if (bake.bakedMembers.contains(entry.getKey())) {
                     MEMBERS.put(entry.getValue(), bake);
                 }
             }
+        }
+
+        if (!loggedReasonSummary && !groups.isEmpty()) {
+            loggedReasonSummary = true;
+            CrythstBoost.LOGGER.info(
+                    "Display bake rejections: groups={} reasons={}", groups.size(), reasons);
+        }
+        if (!loggedBakeSummary && bakedGroups > 0) {
+            loggedBakeSummary = true;
+            CrythstBoost.LOGGER.info(
+                    "Display bake summary: bakedGroups={} bakedEntities={} leftVanilla={}",
+                    bakedGroups, bakedEntities, leftVanilla);
         }
     }
 
@@ -286,12 +349,7 @@ public final class ClientDisplayGroupBake {
                             .append(" progress=").append(rootState.interpolationProgress)
                             .append(" static=").append(isStatic(root, rootState));
                 }
-                int expected = 0;
-                for (Entity entity : root.getSelfAndPassengers().toList()) {
-                    if (entity instanceof Display.BlockDisplay) {
-                        expected++;
-                    }
-                }
+                int expected = treeCounts(collectTree(root))[1];
                 int collected = 0;
                 for (Map.Entry<Entity, DisplayEntityRenderState> entry : group.getValue()) {
                     if (entry.getKey() instanceof Display.BlockDisplay) {
@@ -687,17 +745,9 @@ public final class ClientDisplayGroupBake {
         QuadInstance instance = new QuadInstance();
         instance.setOverlayCoords(OverlayTexture.NO_OVERLAY);
         PoseStack.Pose pose = new PoseStack.Pose();
-        int totalDisplays = 0;
-        int totalBlocks = 0;
-
-        for (Entity entity : rootEntity.getSelfAndPassengers().toList()) {
-            if (entity instanceof Display) {
-                totalDisplays++;
-            }
-            if (entity instanceof Display.BlockDisplay) {
-                totalBlocks++;
-            }
-        }
+        int[] totals = treeCounts(collectTree(rootEntity));
+        int totalDisplays = totals[0];
+        int totalBlocks = totals[1];
 
         for (Map.Entry<Entity, DisplayEntityRenderState> entry : entries) {
             Entity entity = entry.getKey();
@@ -820,17 +870,8 @@ public final class ClientDisplayGroupBake {
         if (root == null || root.isRemoved()) {
             return false;
         }
-        int displays = 0;
-        int blocks = 0;
-        for (Entity entity : root.getSelfAndPassengers().toList()) {
-            if (entity instanceof Display) {
-                displays++;
-            }
-            if (entity instanceof Display.BlockDisplay) {
-                blocks++;
-            }
-        }
-        if (displays != group.totalDisplays || blocks != group.totalBlocks) {
+        int[] counts = treeCounts(collectTree(root));
+        if (counts[0] != group.totalDisplays || counts[1] != group.totalBlocks) {
             return false;
         }
         for (Entity member : group.memberList) {
