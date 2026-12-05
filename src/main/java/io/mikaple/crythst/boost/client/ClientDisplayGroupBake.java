@@ -9,17 +9,22 @@ import io.mikaple.crythst.boost.CrythstBoost;
 import io.mikaple.crythst.boost.mixin.client.DisplayTickStateAccessor;
 import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockModelRenderState;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.block.model.BlockModel;
+import net.minecraft.client.renderer.entity.DisplayRenderer;
 import net.minecraft.client.renderer.entity.state.BlockDisplayEntityRenderState;
 import net.minecraft.client.renderer.entity.state.DisplayEntityRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.special.SpecialModelRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Quaternionf;
@@ -334,24 +339,23 @@ public final class ClientDisplayGroupBake {
             for (List<Map.Entry<Entity, DisplayEntityRenderState>> group : groups.values()) {
                 for (Map.Entry<Entity, DisplayEntityRenderState> entry : group) {
                     Entity member = entry.getKey();
-                    if (member instanceof Display.BlockDisplay) {
+                    if (member instanceof Display.BlockDisplay blockDisplay) {
                         blockMembers++;
-                        DisplayEntityRenderState state = entry.getValue();
-                        if (state instanceof BlockDisplayEntityRenderState blockState
-                                && blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot) {
-                            List<BlockStateModelPart> parts = modelParts(blockState.blockModel);
-                            if (parts != null && !parts.isEmpty()) {
+                        var blockRenderState = blockDisplay.blockRenderState();
+                        ResolvedModel resolved = resolve(blockRenderState != null
+                                ? blockRenderState.blockState() : null);
+                        if (resolved != null) {
+                            if (resolved.parts != null && !resolved.parts.isEmpty()) {
                                 blockWithParts++;
                             }
-                            if (snapshot.crythstboost$specialRenderer() != null) {
+                            if (resolved.specialRenderer != null) {
                                 blockSpecial++;
                             }
-                            RenderType renderType = snapshot.crythstboost$renderType();
-                            if (renderType != null && renderType.hasBlending()) {
+                            if (resolved.renderType != null && resolved.renderType.hasBlending()) {
                                 blockBlend++;
                             }
-                            if (renderType == null
-                                    || !renderType.format().equals(DefaultVertexFormat.ENTITY)) {
+                            if (resolved.renderType == null
+                                    || !resolved.renderType.format().equals(DefaultVertexFormat.ENTITY)) {
                                 blockNotEntity++;
                             }
                         }
@@ -408,14 +412,15 @@ public final class ClientDisplayGroupBake {
                         ok = false;
                         continue;
                     }
-                    if (state instanceof BlockDisplayEntityRenderState blockState
-                            && blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot) {
-                        RenderType renderType = snapshot.crythstboost$renderType();
-                        List<BlockStateModelPart> parts = modelParts(blockState.blockModel);
-                        if (renderType == null || renderType.hasBlending()
-                                || !renderType.format().equals(DefaultVertexFormat.ENTITY)
-                                || snapshot.crythstboost$specialRenderer() != null
-                                || parts == null || parts.isEmpty()) {
+                    if (member instanceof Display.BlockDisplay blockDisplay) {
+                        var blockRenderState = blockDisplay.blockRenderState();
+                        ResolvedModel resolved = resolve(blockRenderState != null
+                                ? blockRenderState.blockState() : null);
+                        if (resolved == null || resolved.renderType == null
+                                || resolved.renderType.hasBlending()
+                                || !resolved.renderType.format().equals(DefaultVertexFormat.ENTITY)
+                                || resolved.specialRenderer != null
+                                || resolved.parts == null || resolved.parts.isEmpty()) {
                             continue;
                         }
                         groupEligible++;
@@ -528,6 +533,33 @@ public final class ClientDisplayGroupBake {
         }
     }
 
+    private record ResolvedModel(List<BlockStateModelPart> parts, RenderType renderType,
+                                 Matrix4fc transformation, IntList tintLayers,
+                                 SpecialModelRenderer<?> specialRenderer,
+                                 int blockLightCoords) {
+    }
+
+    private static ResolvedModel resolve(BlockState blockState) {
+        if (blockState == null || blockState.isAir()) {
+            return null;
+        }
+        try {
+            BlockModelRenderState resolved = new BlockModelRenderState();
+            BlockModel model = Minecraft.getInstance().getModelManager()
+                    .getBlockModelSet().get(blockState);
+            model.update(resolved, blockState, DisplayRenderer.BLOCK_DISPLAY_CONTEXT, 42L);
+            if (!(resolved instanceof CrythstBlockModelSnapshot snapshot)) {
+                return null;
+            }
+            return new ResolvedModel(modelParts(resolved), snapshot.crythstboost$renderType(),
+                    snapshot.crythstboost$transformation(), snapshot.crythstboost$tintLayers(),
+                    snapshot.crythstboost$specialRenderer(),
+                    snapshot.crythstboost$blockLightCoords());
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private static BakedGroup bake(Entity rootEntity, DisplayEntityRenderState rootState,
                                    List<Map.Entry<Entity, DisplayEntityRenderState>> entries,
                                    long stamp) {
@@ -568,33 +600,33 @@ public final class ClientDisplayGroupBake {
                     || Math.abs(state.z - rootState.z) > 1.0E-4) {
                 continue;
             }
-            if (!(state instanceof BlockDisplayEntityRenderState blockState)
-                    || !(blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot)) {
+            if (!(entity instanceof Display.BlockDisplay blockDisplay) || state.renderState == null) {
                 continue;
             }
-            List<BlockStateModelPart> parts = modelParts(blockState.blockModel);
-            RenderType renderType = snapshot.crythstboost$renderType();
-            if (parts == null || parts.isEmpty() || renderType == null
-                    || renderType.hasBlending()
-                    || !renderType.format().equals(DefaultVertexFormat.ENTITY)
-                    || snapshot.crythstboost$specialRenderer() != null) {
+            var blockRenderState = blockDisplay.blockRenderState();
+            ResolvedModel resolved = resolve(blockRenderState != null
+                    ? blockRenderState.blockState() : null);
+            if (resolved == null || resolved.parts == null || resolved.parts.isEmpty()
+                    || resolved.renderType == null || resolved.renderType.hasBlending()
+                    || !resolved.renderType.format().equals(DefaultVertexFormat.ENTITY)
+                    || resolved.specialRenderer != null) {
                 continue;
             }
+            List<BlockStateModelPart> parts = resolved.parts;
+            RenderType renderType = resolved.renderType;
 
             Matrix4f local = new Matrix4f(inverseRoot);
             local.rotate(orientation(state));
             var transformation = state.renderState.transformation()
                     .get(state.interpolationProgress);
             local.mul(transformation.getMatrix());
-            Matrix4fc modelTransformation = snapshot.crythstboost$transformation();
-            if (modelTransformation != null) {
-                local.mul(modelTransformation);
+            if (resolved.transformation != null) {
+                local.mul(resolved.transformation);
             }
 
-            int light = LightCoordsUtil.max(state.lightCoords,
-                    snapshot.crythstboost$blockLightCoords());
+            int light = LightCoordsUtil.max(state.lightCoords, resolved.blockLightCoords);
             instance.setLightCoords(light);
-            IntList tints = snapshot.crythstboost$tintLayers();
+            IntList tints = resolved.tintLayers;
 
             MeshBuilder mesh = meshes.computeIfAbsent(renderType, ignored -> new MeshBuilder());
             pose.setIdentity();
