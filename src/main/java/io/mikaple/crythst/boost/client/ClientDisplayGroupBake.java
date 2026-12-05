@@ -146,16 +146,9 @@ public final class ClientDisplayGroupBake {
             groups.computeIfAbsent(root, ignored -> new ArrayList<>()).add(entry);
         }
 
-        if (!loggedScan) {
-            if (groups.isEmpty()) {
-                loggedScan = true;
-                CrythstBoost.LOGGER.info(
-                        "Display group scan: no display states extracted (states={})",
-                        STATES.size());
-            } else {
-                loggedScan = true;
-                logScan(groups);
-            }
+        if (!loggedScan && !groups.isEmpty()) {
+            loggedScan = true;
+            logScan(groups);
         }
 
         for (Map.Entry<Entity, List<Map.Entry<Entity, DisplayEntityRenderState>>> group
