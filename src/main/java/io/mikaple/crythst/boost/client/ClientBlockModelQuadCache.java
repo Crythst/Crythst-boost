@@ -6,12 +6,11 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
-import net.minecraft.util.ARGB;
 
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Caches the flattened, ordered quad list of a block model part.
@@ -22,18 +21,14 @@ import java.util.Map;
  * direction/null quad loops for every instance is avoidable work; the quad
  * objects themselves are immutable and shared. Terrain chunk block models do
  * not go through this path.</p>
+ *
+ * <p>Weak keys let a resource reload or world change release old baked parts
+ * instead of pinning them until an arbitrary entry cap is reached. Vanilla
+ * parts use identity equality, so the weak-map lookup stays cheap.</p>
  */
 public final class ClientBlockModelQuadCache {
     private static final Direction[] DIRECTIONS = Direction.values();
-    /**
-     * Identity keys avoid calling a possibly content-based {@code hashCode} for
-     * every instance every frame. The map is bounded because baked parts are
-     * normally long-lived; a resource reload replaces them and the size cap
-     * keeps a stale generation from growing without limit.
-     */
-    private static final int MAX_CACHE_ENTRIES = 8192;
-    private static final Map<BlockStateModelPart, BakedQuad[]> CACHE =
-            new IdentityHashMap<>();
+    private static final Map<BlockStateModelPart, BakedQuad[]> CACHE = new WeakHashMap<>();
 
     private ClientBlockModelQuadCache() {
     }
@@ -49,19 +44,9 @@ public final class ClientBlockModelQuadCache {
             }
             flattened.addAll(part.getQuads(null));
             quads = flattened.toArray(new BakedQuad[0]);
-            if (CACHE.size() >= MAX_CACHE_ENTRIES) {
-                CACHE.clear();
-            }
             CACHE.put(part, quads);
         }
-
-        for (BakedQuad quad : quads) {
-            int tintIndex = quad.materialInfo().tintIndex();
-            boolean useTintLayer = tintIndex != -1 && tintIndex < tintLayers.length;
-            instance.setColor(useTintLayer
-                    ? ARGB.multiply(baseTintColor, tintLayers[tintIndex])
-                    : baseTintColor);
-            ClientModelGpuTransform.captureBlockQuad(buffer, pose, quad, instance);
-        }
+        ClientModelGpuTransform.captureBlockPart(buffer, pose, quads, instance,
+                baseTintColor, tintLayers);
     }
 }

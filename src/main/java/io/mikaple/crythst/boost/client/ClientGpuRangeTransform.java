@@ -49,6 +49,7 @@ import java.nio.ByteOrder;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -66,8 +67,9 @@ import static org.lwjgl.vulkan.VK10.*;
  * <p>Only the Vulkan RenderPearl backend is supported. The current frame path is
  * blocking: the engine upload is submitted, the compute queue waits on a fence,
  * and a short graphics command buffer establishes the cross-queue visibility
- * dependency before feature draws are recorded. All Vulkan objects are created
- * and destroyed per apply call.</p>
+ * dependency before feature draws are recorded. The compute pipeline chain is
+ * cached per frontend device; descriptor/command pools, fences and semaphores
+ * are still created and destroyed per apply call.</p>
  */
 public final class ClientGpuRangeTransform {
     private static final int GROUP_SIZE = 64;
@@ -181,7 +183,8 @@ public final class ClientGpuRangeTransform {
                 LongBuffer handle = stack.mallocLong(1);
                 PipelineCache pipelineCache;
                 try {
-                    pipelineCache = pipelineCache(device, spirvResource, stack, handle);
+                    pipelineCache = pipelineCache(gpuDevice, device, spirvResource,
+                            stack, handle);
                 } catch (Throwable t) {
                     throw new IllegalStateException(
                             "could not create Vulkan transform pipeline", t);
@@ -256,7 +259,8 @@ public final class ClientGpuRangeTransform {
                         .sType(VK_STRUCTURE_TYPE_MEMORY_BARRIER)
                         .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT
                                 | VK_ACCESS_MEMORY_WRITE_BIT)
-                        .dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
+                        .dstAccessMask(VK_ACCESS_SHADER_READ_BIT
+                                | VK_ACCESS_SHADER_WRITE_BIT);
                 vkCmdPipelineBarrier(computeCommands,
                         VK_PIPELINE_STAGE_TRANSFER_BIT
                                 | VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
@@ -416,25 +420,36 @@ public final class ClientGpuRangeTransform {
         }
     }
 
-    private record PipelineCache(long descriptorSetLayout, long pipelineLayout,
-                                 long shaderModule, long pipeline) {
+    /**
+     * Cached pipeline chain. {@code vkDevice} pins the native device the handles
+     * belong to; the shader module is kept alive for the pipeline lifetime even
+     * though Vulkan allows destroying it after pipeline creation.
+     */
+    private record PipelineCache(long vkDevice, long descriptorSetLayout,
+                                 long pipelineLayout, long shaderModule, long pipeline) {
     }
 
-    private static final Map<Long, Map<String, PipelineCache>> PIPELINE_CACHES =
-            new HashMap<>();
+    /**
+     * Keyed by the frontend device object identity, not just the raw
+     * {@code VkDevice} address: a closed and recreated device can reuse the same
+     * native address, and returning old handles would be use-after-free.
+     */
+    private static final Map<GpuDevice, Map<String, PipelineCache>> PIPELINE_CACHES =
+            new IdentityHashMap<>();
 
-    private static PipelineCache pipelineCache(VkDevice device, String resource,
-                                               MemoryStack stack, LongBuffer handle) {
+    private static PipelineCache pipelineCache(GpuDevice gpuDevice, VkDevice device,
+                                               String resource, MemoryStack stack,
+                                               LongBuffer handle) {
         long deviceHandle = device.address();
-        Map<String, PipelineCache> perDevice = PIPELINE_CACHES.get(deviceHandle);
+        Map<String, PipelineCache> perDevice = PIPELINE_CACHES.get(gpuDevice);
         if (perDevice != null) {
             PipelineCache cached = perDevice.get(resource);
-            if (cached != null) {
+            if (cached != null && cached.vkDevice() == deviceHandle) {
                 return cached;
             }
         } else {
             perDevice = new HashMap<>();
-            PIPELINE_CACHES.put(deviceHandle, perDevice);
+            PIPELINE_CACHES.put(gpuDevice, perDevice);
         }
 
         long descriptorSetLayout = VK_NULL_HANDLE;
@@ -495,8 +510,8 @@ public final class ClientGpuRangeTransform {
                     handle), "vkCreateComputePipelines");
             pipeline = handle.get(0);
 
-            PipelineCache cache = new PipelineCache(descriptorSetLayout, pipelineLayout,
-                    shaderModule, pipeline);
+            PipelineCache cache = new PipelineCache(deviceHandle, descriptorSetLayout,
+                    pipelineLayout, shaderModule, pipeline);
             perDevice.put(resource, cache);
             return cache;
         } catch (Throwable t) {
@@ -527,20 +542,25 @@ public final class ClientGpuRangeTransform {
                     (StagedVertexBufferDrawAccessor) (Object) run.draw();
             Layout layout = layout(draw.crythstboost$format());
             if (layout == null) {
-                return List.of();
+                throw new IllegalStateException(
+                        "GPU transform requires a float RGB32 position layout");
             }
             int vertexOffset = draw.crythstboost$vertexOffset();
             if (vertexOffset < 0 || vertexOffset % Float.BYTES != 0) {
-                return List.of();
+                throw new IllegalStateException(
+                        "unaligned vertex offset " + vertexOffset);
             }
             long firstFloat = (long) vertexOffset / Float.BYTES
                     + (long) run.startVertex() * layout.strideFloats();
             long endFloat = firstFloat + (long) run.vertexCount() * layout.strideFloats();
             if (firstFloat < 0 || endFloat > bufferFloats) {
-                return List.of();
+                throw new IllegalStateException(
+                        "GPU transform range [" + firstFloat + ", " + endFloat
+                                + ") outside " + bufferFloats + " floats");
             }
             if (run.vertexCount() > Integer.MAX_VALUE - GROUP_SIZE) {
-                return List.of();
+                throw new IllegalStateException(
+                        "GPU transform range too large: " + run.vertexCount());
             }
             PreparedRun last = prepared.isEmpty() ? null : prepared.get(prepared.size() - 1);
             if (last != null

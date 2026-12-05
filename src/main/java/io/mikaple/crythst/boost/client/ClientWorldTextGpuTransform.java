@@ -7,7 +7,6 @@ import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import io.mikaple.crythst.boost.BoostConfig;
-import io.mikaple.crythst.boost.CrythstBoost;
 import io.mikaple.crythst.boost.mixin.client.FrontendGpuDeviceAccessor;
 import io.mikaple.crythst.boost.mixin.client.StagedVertexBufferDrawAccessor;
 import net.minecraft.client.gui.font.TextRenderable;
@@ -31,9 +30,6 @@ import java.util.Map;
  * order is computed from the pre-transform positions.</p>
  */
 public final class ClientWorldTextGpuTransform {
-    private static final String SHADER_RESOURCE =
-            "/assets/crythst_boost/shaders/model_transform.spv";
-
     private static final Map<StagedVertexBuffer.Draw, Integer> DRAW_VERTEX_COUNTS =
             new IdentityHashMap<>();
     private static final List<ClientGpuRangeTransform.Run> RUNS = new ArrayList<>();
@@ -108,25 +104,6 @@ public final class ClientWorldTextGpuTransform {
 
     public static void markFailed() {
         runtimeFailed = true;
-    }
-
-    public static void apply(StagedVertexBuffer stagedVertexBuffer) {
-        if (RUNS.isEmpty()) {
-            beginFrame();
-            return;
-        }
-        if (!supported()) {
-            beginFrame();
-            return;
-        }
-        try {
-            ClientGpuRangeTransform.apply(stagedVertexBuffer, RUNS, SHADER_RESOURCE);
-        } catch (Throwable t) {
-            CrythstBoost.LOGGER.error("World text GPU transform failed; disabling it for this device", t);
-            runtimeFailed = true;
-        } finally {
-            beginFrame();
-        }
     }
 
     private static boolean supported() {

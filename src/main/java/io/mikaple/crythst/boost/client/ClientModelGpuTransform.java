@@ -10,12 +10,12 @@ import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import io.mikaple.crythst.boost.BoostConfig;
-import io.mikaple.crythst.boost.CrythstBoost;
 import io.mikaple.crythst.boost.mixin.client.FrontendGpuDeviceAccessor;
 import io.mikaple.crythst.boost.mixin.client.StagedVertexBufferDrawAccessor;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.util.ARGB;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
@@ -50,9 +50,6 @@ import java.util.Map;
  * </ul>
  */
 public final class ClientModelGpuTransform {
-    private static final String SHADER_RESOURCE =
-            "/assets/crythst_boost/shaders/model_transform.spv";
-
     private static final Map<StagedVertexBuffer.Draw, Integer> DRAW_VERTEX_COUNTS =
             new IdentityHashMap<>();
     private static final List<ClientGpuRangeTransform.Run> RUNS = new ArrayList<>();
@@ -176,14 +173,19 @@ public final class ClientModelGpuTransform {
     }
 
     /**
-     * Captures one block-model quad. This covers sign boards, chests and other
-     * block-model submissions that do not go through {@code ModelFeatureRenderer}.
+     * Captures all quads of one block model part. Every quad in a part shares
+     * the submit pose, so the whole part is recorded as a single run instead of
+     * allocating a run and matrix per quad.
      */
-    public static void captureBlockQuad(VertexConsumer buffer, PoseStack.Pose pose,
-                                        BakedQuad quad, QuadInstance instance) {
+    public static void captureBlockPart(VertexConsumer buffer, PoseStack.Pose pose,
+                                        BakedQuad[] quads, QuadInstance instance,
+                                        int baseTintColor, int[] tintLayers) {
         StagedVertexBuffer.Draw draw = currentDraw;
         if (!blockCapturing || draw == null) {
-            buffer.putBakedQuad(pose, quad, instance);
+            for (BakedQuad quad : quads) {
+                setBlockTint(instance, quad, baseTintColor, tintLayers);
+                buffer.putBakedQuad(pose, quad, instance);
+            }
             return;
         }
 
@@ -199,7 +201,10 @@ public final class ClientModelGpuTransform {
                 .crythstboost$quadSorting() != null;
         if (layout == null || sorted || buffer instanceof SheetedDecalTextureGenerator) {
             CountingConsumer fallback = new CountingConsumer(buffer);
-            fallback.putBakedQuad(pose, quad, instance);
+            for (BakedQuad quad : quads) {
+                setBlockTint(instance, quad, baseTintColor, tintLayers);
+                fallback.putBakedQuad(pose, quad, instance);
+            }
             if (fallback.count > 0) {
                 DRAW_VERTEX_COUNTS.put(draw, startVertex + fallback.count);
             }
@@ -207,16 +212,28 @@ public final class ClientModelGpuTransform {
         }
 
         CountingConsumer counting = new CountingConsumer(buffer);
-        // The GPU pass applies the pose, so emit root-local vertices. The
-        // block-quad fast path skips the identity matrix multiply and the two
-        // temporary JOML vectors that putBakedQuad allocates per vertex.
-        counting.putBlockBakedQuad(0.0F, 0.0F, 0.0F, quad, instance);
+        for (BakedQuad quad : quads) {
+            setBlockTint(instance, quad, baseTintColor, tintLayers);
+            // The GPU pass applies the pose, so emit root-local vertices. The
+            // block-quad fast path skips the identity matrix multiply and the
+            // temporary JOML vectors that putBakedQuad allocates per vertex.
+            counting.putBlockBakedQuad(0.0F, 0.0F, 0.0F, quad, instance);
+        }
         if (counting.count == 0) {
             return;
         }
         DRAW_VERTEX_COUNTS.put(draw, startVertex + counting.count);
         RUNS.add(new ClientGpuRangeTransform.Run(draw, startVertex, counting.count,
                 new Matrix4f(pose.pose())));
+    }
+
+    private static void setBlockTint(QuadInstance instance, BakedQuad quad,
+                                     int baseTintColor, int[] tintLayers) {
+        int tintIndex = quad.materialInfo().tintIndex();
+        boolean useTintLayer = tintIndex != -1 && tintIndex < tintLayers.length;
+        instance.setColor(useTintLayer
+                ? ARGB.multiply(baseTintColor, tintLayers[tintIndex])
+                : baseTintColor);
     }
 
     /**
@@ -234,26 +251,6 @@ public final class ClientModelGpuTransform {
 
     public static void markFailed() {
         runtimeFailed = true;
-    }
-
-    public static void apply(StagedVertexBuffer stagedVertexBuffer) {
-        if (RUNS.isEmpty()) {
-            clearFrame();
-            return;
-        }
-        if (!supported()) {
-            clearFrame();
-            return;
-        }
-
-        try {
-            ClientGpuRangeTransform.apply(stagedVertexBuffer, RUNS, SHADER_RESOURCE);
-        } catch (Throwable t) {
-            logFailure("GPU model transform failed; disabling it for this device", t);
-            runtimeFailed = true;
-        } finally {
-            clearFrame();
-        }
     }
 
     private static boolean supported() {
@@ -294,10 +291,6 @@ public final class ClientModelGpuTransform {
         blockCapturing = false;
         DRAW_VERTEX_COUNTS.clear();
         RUNS.clear();
-    }
-
-    private static void logFailure(String message, Throwable t) {
-        CrythstBoost.LOGGER.error(message, t);
     }
 
     /**
