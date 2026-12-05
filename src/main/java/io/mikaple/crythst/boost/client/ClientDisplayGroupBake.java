@@ -28,6 +28,7 @@ import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Quaternionf;
@@ -85,6 +86,7 @@ public final class ClientDisplayGroupBake {
     private static boolean loggedReasonSummary;
     private static boolean loggedBakeSummary;
     private static boolean loggedResolveFailure;
+    private static boolean loggedNoEligibleDetail;
     private static final int VALIDATE_INTERVAL = 4;
 
     private static long frame;
@@ -799,6 +801,7 @@ public final class ClientDisplayGroupBake {
         QuadInstance instance = new QuadInstance();
         instance.setOverlayCoords(OverlayTexture.NO_OVERLAY);
         PoseStack.Pose pose = new PoseStack.Pose();
+        Map<String, Integer> skips = new HashMap<>();
         int[] totals = treeCounts(collectTree(rootEntity));
         int totalDisplays = totals[0];
         int totalBlocks = totals[1];
@@ -806,40 +809,52 @@ public final class ClientDisplayGroupBake {
         for (Map.Entry<Entity, DisplayEntityRenderState> entry : entries) {
             Entity entity = entry.getKey();
             if (entity == rootEntity || !(entity instanceof Display.BlockDisplay)) {
+                skips.merge("not-block-display", 1, Integer::sum);
                 continue;
             }
             DisplayEntityRenderState state = entry.getValue();
             if (!isFixed(state) || !isStatic(entity, state)) {
-                continue;
-            }
-            // Axiom snaps group members to the root position; offsets live in
-            // their own transformation. Anything else stays vanilla.
-            if (Math.abs(state.x - rootState.x) > 1.0E-4
-                    || Math.abs(state.y - rootState.y) > 1.0E-4
-                    || Math.abs(state.z - rootState.z) > 1.0E-4) {
+                skips.merge("not-fixed-or-not-static", 1, Integer::sum);
                 continue;
             }
             if (!(entity instanceof Display.BlockDisplay blockDisplay) || state.renderState == null) {
+                skips.merge("missing-state", 1, Integer::sum);
                 continue;
             }
             var blockRenderState = blockDisplay.blockRenderState();
             ResolvedModel resolved = resolve(blockRenderState != null
                     ? blockRenderState.blockState() : null);
-            if (resolved == null || resolved.renderType == null
-                    || resolved.renderType.hasBlending()
-                    || !resolved.renderType.format().equals(DefaultVertexFormat.ENTITY)
-                    || resolved.specialRenderer != null) {
+            if (resolved == null) {
+                skips.merge("resolve-null", 1, Integer::sum);
+                continue;
+            }
+            if (resolved.renderType == null || resolved.renderType.hasBlending()) {
+                skips.merge("render-type-null-or-blended", 1, Integer::sum);
+                continue;
+            }
+            if (!resolved.renderType.format().equals(DefaultVertexFormat.ENTITY)) {
+                skips.merge("render-type-not-entity", 1, Integer::sum);
+                continue;
+            }
+            if (resolved.specialRenderer != null) {
+                skips.merge("special-renderer", 1, Integer::sum);
                 continue;
             }
             boolean hasMesh = resolved.mesh != null && resolved.mesh.size() > 0;
             boolean hasParts = resolved.parts != null && !resolved.parts.isEmpty();
             if (!hasMesh && !hasParts) {
+                skips.merge("empty-geometry", 1, Integer::sum);
                 continue;
             }
             List<BlockStateModelPart> parts = resolved.parts;
             RenderType renderType = resolved.renderType;
 
             Matrix4f local = new Matrix4f(inverseRoot);
+            // Axiom usually snaps members to the root, but some groups keep
+            // per-member offsets. Fold the offset into the local transform so
+            // those groups can bake too.
+            local.translate((float) (state.x - rootState.x),
+                    (float) (state.y - rootState.y), (float) (state.z - rootState.z));
             local.rotate(orientation(state));
             var transformation = state.renderState.transformation()
                     .get(state.interpolationProgress);
@@ -877,6 +892,12 @@ public final class ClientDisplayGroupBake {
         }
 
         long dataVersion = dataVersion(rootEntity, memberList);
+        if (meshes.isEmpty() && !loggedNoEligibleDetail && entries.size() >= 8) {
+            loggedNoEligibleDetail = true;
+            CrythstBoost.LOGGER.info(
+                    "Display bake no-eligible detail: members={} skips={}",
+                    entries.size(), skips);
+        }
         return new BakedGroup(rootEntity, new Quaternionf(rootOrientation), meshes, memberList,
                 bakedMembers, memberStates, totalDisplays, totalBlocks,
                 rootEntity.getPassengers().size(), dataVersion, stamp);
@@ -1091,12 +1112,23 @@ public final class ClientDisplayGroupBake {
         private int[] lights = new int[256];
         private int count;
 
+        // The root pose changes when the camera/root moves, but its rotation
+        // usually stays fixed for a static group. Cache the rotated local
+        // positions and normals so replay only adds the translation per frame.
+        private float[] rotatedPositions = new float[3 * 256];
+        private float[] rotatedNormals = new float[3 * 256];
+        private final float[] cachedRotation = new float[9];
+        private final float[] cachedNormal = new float[9];
+        private boolean cachedTransform;
+
         private void ensure() {
             if (count == colors.length) {
                 int size = colors.length * 2;
                 positions = java.util.Arrays.copyOf(positions, size * 3);
                 uvs = java.util.Arrays.copyOf(uvs, size * 2);
                 normals = java.util.Arrays.copyOf(normals, size * 3);
+                rotatedPositions = java.util.Arrays.copyOf(rotatedPositions, size * 3);
+                rotatedNormals = java.util.Arrays.copyOf(rotatedNormals, size * 3);
                 colors = java.util.Arrays.copyOf(colors, size);
                 overlays = java.util.Arrays.copyOf(overlays, size);
                 lights = java.util.Arrays.copyOf(lights, size);
@@ -1187,16 +1219,69 @@ public final class ClientDisplayGroupBake {
 
         public void replay(PoseStack.Pose pose, VertexConsumer buffer) {
             Matrix4f matrix = pose.pose();
-            Vector3f position = new Vector3f();
-            Vector3f normal = new Vector3f();
+            Matrix3f normalMatrix = pose.normal();
+            // Rotation/normal matrices are constant while the group stays put;
+            // only the translation follows the camera. Recompute the rotated
+            // copies when the rotation actually changes.
+            boolean changed = !cachedTransform
+                    || cachedRotation[0] != matrix.m00() || cachedRotation[1] != matrix.m01()
+                    || cachedRotation[2] != matrix.m02() || cachedRotation[3] != matrix.m10()
+                    || cachedRotation[4] != matrix.m11() || cachedRotation[5] != matrix.m12()
+                    || cachedRotation[6] != matrix.m20() || cachedRotation[7] != matrix.m21()
+                    || cachedRotation[8] != matrix.m22()
+                    || cachedNormal[0] != normalMatrix.m00() || cachedNormal[1] != normalMatrix.m01()
+                    || cachedNormal[2] != normalMatrix.m02() || cachedNormal[3] != normalMatrix.m10()
+                    || cachedNormal[4] != normalMatrix.m11() || cachedNormal[5] != normalMatrix.m12()
+                    || cachedNormal[6] != normalMatrix.m20() || cachedNormal[7] != normalMatrix.m21()
+                    || cachedNormal[8] != normalMatrix.m22();
+            if (changed) {
+                for (int i = 0; i < count; i++) {
+                    float x = positions[i * 3];
+                    float y = positions[i * 3 + 1];
+                    float z = positions[i * 3 + 2];
+                    rotatedPositions[i * 3] = matrix.m00() * x + matrix.m10() * y + matrix.m20() * z;
+                    rotatedPositions[i * 3 + 1] = matrix.m01() * x + matrix.m11() * y + matrix.m21() * z;
+                    rotatedPositions[i * 3 + 2] = matrix.m02() * x + matrix.m12() * y + matrix.m22() * z;
+                    float nx = normals[i * 3];
+                    float ny = normals[i * 3 + 1];
+                    float nz = normals[i * 3 + 2];
+                    rotatedNormals[i * 3] = normalMatrix.m00() * nx
+                            + normalMatrix.m10() * ny + normalMatrix.m20() * nz;
+                    rotatedNormals[i * 3 + 1] = normalMatrix.m01() * nx
+                            + normalMatrix.m11() * ny + normalMatrix.m21() * nz;
+                    rotatedNormals[i * 3 + 2] = normalMatrix.m02() * nx
+                            + normalMatrix.m12() * ny + normalMatrix.m22() * nz;
+                }
+                cachedRotation[0] = matrix.m00();
+                cachedRotation[1] = matrix.m01();
+                cachedRotation[2] = matrix.m02();
+                cachedRotation[3] = matrix.m10();
+                cachedRotation[4] = matrix.m11();
+                cachedRotation[5] = matrix.m12();
+                cachedRotation[6] = matrix.m20();
+                cachedRotation[7] = matrix.m21();
+                cachedRotation[8] = matrix.m22();
+                cachedNormal[0] = normalMatrix.m00();
+                cachedNormal[1] = normalMatrix.m01();
+                cachedNormal[2] = normalMatrix.m02();
+                cachedNormal[3] = normalMatrix.m10();
+                cachedNormal[4] = normalMatrix.m11();
+                cachedNormal[5] = normalMatrix.m12();
+                cachedNormal[6] = normalMatrix.m20();
+                cachedNormal[7] = normalMatrix.m21();
+                cachedNormal[8] = normalMatrix.m22();
+                cachedTransform = true;
+            }
+            float tx = matrix.m30();
+            float ty = matrix.m31();
+            float tz = matrix.m32();
             for (int i = 0; i < count; i++) {
-                matrix.transformPosition(positions[i * 3], positions[i * 3 + 1],
-                        positions[i * 3 + 2], position);
-                pose.transformNormal(normals[i * 3], normals[i * 3 + 1],
-                        normals[i * 3 + 2], normal);
-                buffer.addVertex(position.x, position.y, position.z, colors[i],
+                buffer.addVertex(rotatedPositions[i * 3] + tx,
+                        rotatedPositions[i * 3 + 1] + ty,
+                        rotatedPositions[i * 3 + 2] + tz, colors[i],
                         uvs[i * 2], uvs[i * 2 + 1], overlays[i], lights[i],
-                        normal.x, normal.y, normal.z);
+                        rotatedNormals[i * 3], rotatedNormals[i * 3 + 1],
+                        rotatedNormals[i * 3 + 2]);
             }
         }
     }
