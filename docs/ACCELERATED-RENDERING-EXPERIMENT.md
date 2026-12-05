@@ -39,6 +39,23 @@ AR 的核心不是“实体距离剔除”，而是：
 
 本实验验证了第 1–3 步的数学和性能基础。
 
+## 客户端内探针
+
+同一套 compute shader 已接入客户端 Mod，作为显式测试命令：
+
+```text
+/crythstboost_gputest
+```
+
+它使用当前 Minecraft OpenGL 上下文运行 256 个模型空间顶点 × 8192 个实例 × 3 帧，与 CPU 参考结果比较并输出：
+
+- CPU ms/frame；
+- GPU ms/frame；
+- speedup；
+- max error。
+
+这个命令只做变换和校验，不绘制实体，也不替换 Minecraft 的渲染提交路径。它是从离线实验走向客户端集成的第一步。
+
 ## 尚未完成
 
 - 没有接入 Minecraft 26.3 的 `SubmitNodeCollector` / `RenderTypeFeatureRenderer`；

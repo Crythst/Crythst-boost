@@ -1,10 +1,14 @@
 package io.mikaple.crythst.boost;
 
 import io.mikaple.crythst.boost.client.ClientBlockEntityStateCache;
+import io.mikaple.crythst.boost.client.ClientGpuTransformProbe;
 import io.mikaple.crythst.boost.client.ClientTextCache;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -46,5 +50,20 @@ public final class CrythstBoostClient implements ClientModInitializer {
                         ClientTextCache.clear();
                     }
                 });
+
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) ->
+                dispatcher.register(ClientCommands.literal("crythstboost_gputest")
+                        .executes(context -> {
+                            ClientGpuTransformProbe.Result result =
+                                    ClientGpuTransformProbe.run(256, 8192, 3);
+                            if (result.passed()) {
+                                context.getSource().sendFeedback(Component.literal(
+                                        "GPU transform PASS: " + result.message()));
+                                return 1;
+                            }
+                            context.getSource().sendError(Component.literal(
+                                    "GPU transform FAIL: " + result.message()));
+                            return 0;
+                        })));
     }
 }

@@ -51,6 +51,17 @@ GPU time is `GL_TIME_ELAPSED` around the dispatch only.
 - The approach is worth integrating for entity/block-entity geometry with many
   shared or repeated vertices.
 
+## In-game probe
+
+The same shader is bundled in the client mod as:
+
+```text
+/crythstboost_gputest
+```
+
+It runs a smaller transform/verify pass on Minecraft's own OpenGL context and
+prints CPU/GPU frame times. It does not draw or replace entity rendering yet.
+
 ## What this does not prove
 
 - It does not include vertex upload, material batching, lighting, shadows,
