@@ -1,6 +1,6 @@
-# 客户端方块实体剔除
+# 客户端渲染优化
 
-客户端优化只影响渲染，不参与服务端方块更新调度。
+客户端优化只影响渲染和客户端动画，不参与服务端方块更新调度。
 
 ## 普通方块实体
 
@@ -13,6 +13,35 @@
 
 距离上限比 vanilla renderer 自己的 `getViewDistance()` 更严格时才会生效；renderer 自定义的更短距离仍然优先。
 
+## render state 缓存
+
+`clientBlockEntityStateCache` 缓存静态方块实体的 render state：
+
+- 告示牌/悬挂告示牌；
+- 旗帜；
+- 头颅；
+- 装饰陶罐；
+- 讲台；
+- 书架；
+- 可疑的沙子/沙砾；
+- 活塞头；
+- 铜傀儡雕像；
+- 带包围盒的方块实体。
+
+每帧仍会刷新 `BlockEntityRenderState.extractBase`，所以光照、破坏进度和方块状态不会过期。以下情况会立即失效：
+
+- `setChanged`；
+- `setBlockState`；
+- `setLevel` / `setRemoved` / `clearRemoved`；
+- 客户端 NBT/组件加载；
+- 资源包重载。
+
+另外 `clientBlockEntityStateCacheMillis` 提供最长缓存时间，防止模组绕过 `setChanged` 修改数据。
+
+## 提交分组
+
+Minecraft 26.3 的 `SubmitNodeStorage` / `RenderTypeFeatureRenderer` 已经把真正的绘制按 RenderType 合批。Crythst Boost 只额外按 `BlockEntityType` 对 render state 做稳定分组，改善 renderer/type 查找局部性，不改变同一类型内部的顺序。
+
 ## 全局方块实体
 
 信标光束、末地传送门等由 vanilla 全局提交，不跟随 section 可见性。它们的渲染范围可能远大于方块本身，因此：
@@ -21,11 +50,23 @@
 - 只有显式设置 `clientGlobalBlockEntityMaxDistance > 0` 才按距离剔除；
 - 默认 `0` 表示完全保持 vanilla。
 
+## 实体剔除
+
+Vanilla 已经做实体视锥和 per-entity render distance 检查。这里再增加可配置距离上限：
+
+- `clientItemEntityMaxDistance`：掉落物，默认 32；
+- `clientExperienceOrbMaxDistance`：经验球，默认 16；
+- `clientProjectileMaxDistance`：箭和投掷物，默认 48；
+- `clientEntityMaxDistance`：所有非玩家实体硬上限，默认 0（保持 vanilla）。
+
+玩家永远不会被剔除。
+
 ## 可选 tick 剔除
 
-`clientBlockEntityTickDistance > 0` 时，超过该距离的客户端方块实体 ticker 不再执行。默认 `0` 关闭。
+- `clientBlockEntityTickDistance`：默认 64。超过该距离不 tick 方块实体；信标、潮涌核心、末地折跃门等全局渲染类型除外。
+- `clientEntityTickDistance`：默认 96。超过该距离不 tick 客户端实体动画/插值；玩家、玩家载具和玩家乘客除外。
 
-这个选项能减少大型仓库/机器区域里的箱子、告示牌等动画开销，但实体重新进入范围时动画可能跳变，因此不默认开启。
+`0` 表示保持 vanilla。远处实体本来就在渲染距离之外，但重新进入范围时动画仍可能有轻微跳变。
 
 ## 配置示例
 
@@ -34,8 +75,17 @@
   "clientBlockEntityCulling": true,
   "clientBlockEntityMaxDistance": 48,
   "clientBlockEntityFrustumCulling": true,
+  "clientBlockEntityStateCache": true,
+  "clientBlockEntityStateCacheMillis": 2000,
+  "clientBlockEntityTypeBatching": true,
   "clientGlobalBlockEntityMaxDistance": 0,
-  "clientBlockEntityTickDistance": 0
+  "clientBlockEntityTickDistance": 64,
+  "clientEntityCulling": true,
+  "clientEntityMaxDistance": 0,
+  "clientItemEntityMaxDistance": 32,
+  "clientExperienceOrbMaxDistance": 16,
+  "clientProjectileMaxDistance": 48,
+  "clientEntityTickDistance": 96
 }
 ```
 
@@ -44,13 +94,22 @@
 ```json
 {
   "clientBlockEntityMaxDistance": 32,
-  "clientBlockEntityTickDistance": 48
+  "clientBlockEntityTickDistance": 48,
+  "clientItemEntityMaxDistance": 24,
+  "clientProjectileMaxDistance": 32,
+  "clientEntityTickDistance": 64
 }
 ```
 
+## 参考
+
+- Horizon 的方块实体按视锥剔除、实体按视锥和 render distance 剔除，以及 simulation distance 外的 tick 裁剪；
+- Minecraft 26.3 自带的 `SubmitNodeStorage` / `RenderTypeFeatureRenderer` RenderType 合批；
+- Accelerated Rendering 的“先缓存几何、再批量提交”思路只作为方向参考，本实现不复制其 GPU compute 管线。
+
 ## 兼容性
 
-- 只通过 vanilla 的 `BlockEntityRenderDispatcher` / `Level.tickBlockEntities` 入口工作；
-- 不替换 renderer，不修改 render state，不影响方块实体 NBT 或服务端逻辑；
-- 资源包/模组自定义 renderer 仍然使用自己的 `shouldRender` 和 view distance；
+- 只通过 vanilla 的 `BlockEntityRenderDispatcher`、`EntityRenderDispatcher`、`LevelExtractor`、`Level.tickBlockEntities` 和 `ClientLevel.tickNonPassenger` 入口工作；
+- 不替换 renderer，不修改方块实体 NBT 或服务端逻辑；
+- 资源包/模组自定义 renderer 仍然使用自己的 `shouldRender` 和 view distance；只有已知静态 vanilla renderer 会进入状态缓存；
 - 客户端 mixin 位于 `crythst_boost.mixins.json` 的 `client` 段，专用服务器不会加载。

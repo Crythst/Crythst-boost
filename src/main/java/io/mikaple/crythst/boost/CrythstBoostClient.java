@@ -9,11 +9,17 @@ public final class CrythstBoostClient implements ClientModInitializer {
         BoostConfig config = BoostConfig.get();
         CrythstBoost.LOGGER.info(
                 "Crythst Boost client culling: blockEntities={}, maxDistance={}, "
-                        + "frustum={}, globalMaxDistance={}, tickDistance={}",
+                        + "frustum={}, stateCache={}, typeBatching={}, "
+                        + "globalMaxDistance={}, beTickDistance={}, "
+                        + "entityCulling={}, entityTickDistance={}",
                 config.clientBlockEntityCulling,
                 config.clientBlockEntityMaxDistance,
                 config.clientBlockEntityFrustumCulling,
+                config.clientBlockEntityStateCache,
+                config.clientBlockEntityTypeBatching,
                 config.clientGlobalBlockEntityMaxDistance,
-                config.clientBlockEntityTickDistance);
+                config.clientBlockEntityTickDistance,
+                config.clientEntityCulling,
+                config.clientEntityTickDistance);
     }
 }

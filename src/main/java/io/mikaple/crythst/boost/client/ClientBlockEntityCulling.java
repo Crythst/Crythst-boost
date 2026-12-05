@@ -74,10 +74,14 @@ public final class ClientBlockEntityCulling {
      * loaded block entity in range of the client chunk cache; the optional
      * distance cap avoids animation work for far-away block entities.
      */
-    public static boolean shouldTick(Level level, BlockPos pos) {
+    public static boolean shouldTick(Level level, BlockPos pos, String type) {
         BoostConfig config = BoostConfig.get();
         if (!config.clientBlockEntityCulling || config.clientBlockEntityTickDistance <= 0
                 || !level.isClientSide()) {
+            return true;
+        }
+        if ("minecraft:beacon".equals(type) || "minecraft:conduit".equals(type)
+                || "minecraft:end_gateway".equals(type)) {
             return true;
         }
         Minecraft minecraft = Minecraft.getInstance();

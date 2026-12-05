@@ -127,12 +127,46 @@ public final class BoostConfig {
      */
     public int clientGlobalBlockEntityMaxDistance = 0;
     /**
+     * Reuse extracted render states for block entities whose renderer is
+     * static (signs, banners, skulls, pots, shelves...). Base fields such as
+     * light are refreshed every frame; the cache is invalidated when the block
+     * entity changes and expires after the configured age.
+     */
+    public boolean clientBlockEntityStateCache = true;
+    /** Maximum age of a cached block entity render state, in milliseconds. */
+    public int clientBlockEntityStateCacheMillis = 2000;
+    /**
+     * Group block entity render states by type before submission. Minecraft's
+     * 26.3 submit pipeline already batches the actual RenderTypes; this only
+     * improves renderer/type locality during submission.
+     */
+    public boolean clientBlockEntityTypeBatching = true;
+    /**
      * Optional client block-entity tick distance. 0 keeps vanilla ticking.
      * Positive values stop ticking block entities beyond this distance, which
-     * saves animation work in large storage areas but can make animations jump
-     * when they re-enter range.
+     * saves animation work in large storage areas; 64 matches the default
+     * block entity renderer view distance.
      */
-    public int clientBlockEntityTickDistance = 0;
+    public int clientBlockEntityTickDistance = 64;
+
+    /**
+     * Client-side entity culling in addition to vanilla's frustum and
+     * per-entity render-distance checks.
+     */
+    public boolean clientEntityCulling = true;
+    /** Optional hard cap for all non-player entities; 0 keeps vanilla. */
+    public int clientEntityMaxDistance = 0;
+    /** Distance cap for dropped items. */
+    public int clientItemEntityMaxDistance = 32;
+    /** Distance cap for experience orbs. */
+    public int clientExperienceOrbMaxDistance = 16;
+    /** Distance cap for arrows and other projectiles. */
+    public int clientProjectileMaxDistance = 48;
+    /**
+     * Stop client entity ticks beyond this distance. 0 keeps vanilla ticking.
+     * Entities this far away are already beyond the configured render caps.
+     */
+    public int clientEntityTickDistance = 96;
 
     public static BoostConfig get() {
         return instance;

@@ -138,8 +138,17 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "clientBlockEntityCulling": true,
   "clientBlockEntityMaxDistance": 48,
   "clientBlockEntityFrustumCulling": true,
+  "clientBlockEntityStateCache": true,
+  "clientBlockEntityStateCacheMillis": 2000,
+  "clientBlockEntityTypeBatching": true,
   "clientGlobalBlockEntityMaxDistance": 0,
-  "clientBlockEntityTickDistance": 0
+  "clientBlockEntityTickDistance": 64,
+  "clientEntityCulling": true,
+  "clientEntityMaxDistance": 0,
+  "clientItemEntityMaxDistance": 32,
+  "clientExperienceOrbMaxDistance": 16,
+  "clientProjectileMaxDistance": 48,
+  "clientEntityTickDistance": 96
 }
 ```
 
@@ -163,12 +172,29 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `clientBlockEntityCulling` | 客户端方块实体额外剔除总开关（默认开） |
 | `clientBlockEntityMaxDistance` | 普通方块实体硬距离上限，单位方块；`0` 关闭（默认 48） |
 | `clientBlockEntityFrustumCulling` | 普通方块实体逐实体视锥剔除（默认开，带 2 格安全边距） |
+| `clientBlockEntityStateCache` | 静态方块实体 render state 缓存（告示牌、旗帜、头颅、花盆、书架等，默认开） |
+| `clientBlockEntityStateCacheMillis` | 缓存最长存活时间，毫秒；数据变更会立即失效（默认 2000） |
+| `clientBlockEntityTypeBatching` | 提交前按方块实体类型分组，改善 renderer/type 局部性；26.3 本身已按 RenderType 合批（默认开） |
 | `clientGlobalBlockEntityMaxDistance` | 全局渲染方块实体（信标光束、末地传送门等）距离上限；`0` 保持 vanilla（默认 0） |
-| `clientBlockEntityTickDistance` | 可选：超过该距离不 tick 客户端方块实体；`0` 保持 vanilla（默认 0，可能造成动画跳变） |
+| `clientBlockEntityTickDistance` | 超过该距离不 tick 客户端方块实体；`0` 保持 vanilla（默认 64，信标/潮涌核心/末地折跃门除外） |
+| `clientEntityCulling` | 客户端实体额外距离剔除总开关（默认开；玩家永不剔除） |
+| `clientEntityMaxDistance` | 所有非玩家实体的硬距离上限；`0` 保持 vanilla（默认 0） |
+| `clientItemEntityMaxDistance` | 掉落物距离上限（默认 32） |
+| `clientExperienceOrbMaxDistance` | 经验球距离上限（默认 16） |
+| `clientProjectileMaxDistance` | 箭/投掷物等弹射物距离上限（默认 48） |
+| `clientEntityTickDistance` | 超过该距离不 tick 客户端实体动画/插值；`0` 保持 vanilla（默认 96） |
 
-## 客户端方块实体剔除
+## 客户端渲染优化
 
-客户端额外提供普通方块实体的距离上限和逐实体视锥剔除；信标光束/末地传送门等全局渲染实体默认保持 vanilla。可选的 `clientBlockEntityTickDistance` 能跳过远处方块实体动画 tick，但因可能造成重新进入视野时动画跳变，默认关闭。详见 [docs/CLIENT.md](docs/CLIENT.md)。
+客户端额外提供：
+
+- 普通方块实体的距离上限和逐实体视锥剔除；
+- 静态方块实体 render state 缓存（告示牌、旗帜、头颅、陶罐、书架等）；
+- 提交前按方块实体类型分组；
+- 掉落物/经验球/弹射物和可选全局实体距离剔除；
+- 远处方块实体与实体的客户端 tick 剔除。
+
+信标光束、末地传送门等全局渲染实体默认保持 vanilla；玩家、玩家载具和乘客不会被实体剔除。详见 [docs/CLIENT.md](docs/CLIENT.md)。
 
 ## 命令
 

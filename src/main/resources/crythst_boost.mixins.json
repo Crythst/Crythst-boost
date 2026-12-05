@@ -14,7 +14,11 @@
   ],
   "client": [
     "client.BlockEntityRenderDispatcherMixin",
-    "client.LevelBlockEntityTickMixin"
+    "client.BlockEntityStateCacheMixin",
+    "client.ClientLevelEntityTickMixin",
+    "client.EntityRenderDispatcherMixin",
+    "client.LevelBlockEntityTickMixin",
+    "client.LevelExtractorMixin"
   ],
   "injectors": {
     "defaultRequire": 1

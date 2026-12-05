@@ -15,7 +15,7 @@ public abstract class LevelBlockEntityTickMixin {
                     target = "Lnet/minecraft/world/level/block/entity/TickingBlockEntity;tick()V"))
     private void crythstboost$tickBlockEntity(TickingBlockEntity ticker) {
         Level level = (Level) (Object) this;
-        if (ClientBlockEntityCulling.shouldTick(level, ticker.getPos())) {
+        if (ClientBlockEntityCulling.shouldTick(level, ticker.getPos(), ticker.getType())) {
             ticker.tick();
         }
     }
