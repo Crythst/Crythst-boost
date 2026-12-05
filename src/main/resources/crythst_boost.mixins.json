@@ -19,6 +19,7 @@
     "client.EntityRenderDispatcherMixin",
     "client.EntityRendererMixin",
     "client.FontSetMixin",
+    "client.FrontendGpuDeviceAccessor",
     "client.GuiTextRenderStateMixin",
     "client.LevelBlockEntityTickMixin",
     "client.LevelExtractorMixin",

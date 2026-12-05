@@ -2,7 +2,10 @@ package io.mikaple.crythst.boost.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.frontend.FrontendGpuDevice;
+import io.mikaple.crythst.boost.mixin.client.FrontendGpuDeviceAccessor;
 import io.mikaple.crythst.boost.CrythstBoost;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -83,10 +86,15 @@ public final class ClientVulkanTransformProbe {
         } catch (Throwable t) {
             return new Result(false, "Vulkan probe: could not query render device: " + t);
         }
-        if (!(gpuDevice instanceof VulkanDevice vulkanDevice)) {
+        if (!(gpuDevice instanceof FrontendGpuDevice)) {
+            return new Result(false, "Vulkan probe: unexpected render device wrapper '"
+                    + (gpuDevice == null ? "null" : gpuDevice.getClass().getName()) + "'");
+        }
+        GpuDeviceBackend backend = ((FrontendGpuDeviceAccessor) gpuDevice).crythstboost$backend();
+        if (!(backend instanceof VulkanDevice vulkanDevice)) {
             return new Result(false, "Vulkan probe requires the Vulkan backend, found '"
-                    + (gpuDevice == null ? "null" : gpuDevice.getDeviceInfo().backendName())
-                    + "'");
+                    + (gpuDevice.getDeviceInfo().backendName())
+                    + "' (backend class " + backend.getClass().getName() + ")");
         }
         if (vertices <= 0 || instances <= 0 || frames <= 0) {
             return new Result(false, "vertices, instances and frames must be positive");
