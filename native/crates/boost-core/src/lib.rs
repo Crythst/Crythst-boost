@@ -15,6 +15,7 @@ mod pos;
 mod record;
 mod stats;
 mod tick;
+pub mod wiregraph;
 pub mod wire;
 
 pub use engine::{Engine, Exec, StepResult};

@@ -193,6 +193,10 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 
 `/crythstboost selftest` 会在服务端跑一个确定性红石线电路，分别用 native 和 vanilla 构建并逐格比较。
 
+## 新架构方向
+
+`docs/WIRE-GRAPH.md` 记录了从“每次 BFS + 快照 + 批量 apply”切换到**持久导线图 + 增量 worklist** 的迁移方案。当前已落地 Rust `WireGraph` 核心和单测；Engine feed/drain 与 Java executor 尚未接入，所有实验开关默认关闭。
+
 ## Crythst 区域 tick 耦合
 
 Crythst 正在实现 `WorldRegion` / 区域 tick。Crythst Boost 暴露了：
