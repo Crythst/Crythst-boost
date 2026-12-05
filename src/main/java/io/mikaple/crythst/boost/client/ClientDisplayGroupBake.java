@@ -9,6 +9,7 @@ import io.mikaple.crythst.boost.CrythstBoost;
 import io.mikaple.crythst.boost.mixin.client.DisplayTickStateAccessor;
 import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.block.BlockModelRenderState;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.entity.state.BlockDisplayEntityRenderState;
 import net.minecraft.client.renderer.entity.state.DisplayEntityRenderState;
@@ -24,6 +25,7 @@ import org.joml.Matrix4fc;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -63,6 +65,8 @@ public final class ClientDisplayGroupBake {
     private static final IdentityHashMap<DisplayEntityRenderState, BakedGroup> ROOTS =
             new IdentityHashMap<>();
 
+    private static Field reflectivePartsField;
+    private static boolean loggedReflectiveField;
     private static long frame;
     private static boolean runtimeFailed;
     private static Object lastLevel;
@@ -335,8 +339,8 @@ public final class ClientDisplayGroupBake {
                         DisplayEntityRenderState state = entry.getValue();
                         if (state instanceof BlockDisplayEntityRenderState blockState
                                 && blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot) {
-                            if (snapshot.crythstboost$modelParts() != null
-                                    && !snapshot.crythstboost$modelParts().isEmpty()) {
+                            List<BlockStateModelPart> parts = modelParts(blockState.blockModel);
+                            if (parts != null && !parts.isEmpty()) {
                                 blockWithParts++;
                             }
                             if (snapshot.crythstboost$specialRenderer() != null) {
@@ -407,11 +411,11 @@ public final class ClientDisplayGroupBake {
                     if (state instanceof BlockDisplayEntityRenderState blockState
                             && blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot) {
                         RenderType renderType = snapshot.crythstboost$renderType();
+                        List<BlockStateModelPart> parts = modelParts(blockState.blockModel);
                         if (renderType == null || renderType.hasBlending()
                                 || !renderType.format().equals(DefaultVertexFormat.ENTITY)
                                 || snapshot.crythstboost$specialRenderer() != null
-                                || snapshot.crythstboost$modelParts() == null
-                                || snapshot.crythstboost$modelParts().isEmpty()) {
+                                || parts == null || parts.isEmpty()) {
                             continue;
                         }
                         groupEligible++;
@@ -456,9 +460,9 @@ public final class ClientDisplayGroupBake {
                     if (state instanceof BlockDisplayEntityRenderState blockState) {
                         out.append(" empty=").append(blockState.blockModel.isEmpty())
                                 .append(" parts=")
-                                .append(blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot
-                                        ? (snapshot.crythstboost$modelParts() != null
-                                                ? snapshot.crythstboost$modelParts().size() : -1)
+                                .append(blockState.blockModel != null
+                                        ? (modelParts(blockState.blockModel) != null
+                                                ? modelParts(blockState.blockModel).size() : -1)
                                         : -2)
                                 .append(" special=")
                                 .append(blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot
@@ -489,6 +493,38 @@ public final class ClientDisplayGroupBake {
             CrythstBoost.LOGGER.info(out.toString());
         } catch (Throwable t) {
             CrythstBoost.LOGGER.warn("Display group scan failed", t);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<BlockStateModelPart> modelParts(BlockModelRenderState model) {
+        if (model instanceof CrythstBlockModelSnapshot snapshot) {
+            List<BlockStateModelPart> parts = snapshot.crythstboost$modelParts();
+            if (parts != null) {
+                return parts;
+            }
+        }
+        if (reflectivePartsField == null) {
+            for (Field field : BlockModelRenderState.class.getDeclaredFields()) {
+                if (List.class.isAssignableFrom(field.getType())) {
+                    field.setAccessible(true);
+                    reflectivePartsField = field;
+                    break;
+                }
+            }
+            if (!loggedReflectiveField) {
+                loggedReflectiveField = true;
+                CrythstBoost.LOGGER.info("Display modelParts fallback field: {}",
+                        reflectivePartsField != null ? reflectivePartsField.getName() : "none");
+            }
+        }
+        if (reflectivePartsField == null) {
+            return null;
+        }
+        try {
+            return (List<BlockStateModelPart>) reflectivePartsField.get(model);
+        } catch (Throwable t) {
+            return null;
         }
     }
 
@@ -536,7 +572,7 @@ public final class ClientDisplayGroupBake {
                     || !(blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot)) {
                 continue;
             }
-            List<BlockStateModelPart> parts = snapshot.crythstboost$modelParts();
+            List<BlockStateModelPart> parts = modelParts(blockState.blockModel);
             RenderType renderType = snapshot.crythstboost$renderType();
             if (parts == null || parts.isEmpty() || renderType == null
                     || renderType.hasBlending()
