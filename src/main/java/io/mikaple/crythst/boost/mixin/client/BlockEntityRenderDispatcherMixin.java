@@ -29,8 +29,14 @@ public abstract class BlockEntityRenderDispatcherMixin {
                                           boolean globallyRendered,
                                           CallbackInfoReturnable<BlockEntityRenderState> cir) {
         if (!globallyRendered && blockEntity instanceof SignBlockEntity) {
-            if (ClientSignVisibilityBudget.hasNoText(blockEntity)
-                    || !ClientSignVisibilityBudget.allows(blockEntity)) {
+            if (ClientSignVisibilityBudget.isBudgetActive()) {
+                // The budget already excludes blank signs, so one identity
+                // lookup is enough on this hot path.
+                if (!ClientSignVisibilityBudget.allows(blockEntity)) {
+                    cir.setReturnValue(null);
+                    return;
+                }
+            } else if (ClientSignVisibilityBudget.hasNoText(blockEntity)) {
                 cir.setReturnValue(null);
                 return;
             }

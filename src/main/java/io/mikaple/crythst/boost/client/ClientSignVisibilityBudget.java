@@ -98,8 +98,16 @@ public final class ClientSignVisibilityBudget {
         }
         SignText front = sign.getText(SignTextSlot.FRONT);
         SignText back = sign.getText(SignTextSlot.BACK);
-        return (front == null || !front.hasMessage(false))
-                && (back == null || !back.hasMessage(false));
+        if (sign instanceof CrythstSignTextCache cache) {
+            return cache.crythstboost$isBlank(front, back);
+        }
+        return !CrythstSignTextCache.hasVisibleText(front)
+                && !CrythstSignTextCache.hasVisibleText(back);
+    }
+
+    /** Whether a nearest-N budget is active for this frame. */
+    public static boolean isBudgetActive() {
+        return allowed != null;
     }
 
     /** Whether the sign block entity may be extracted this frame. */

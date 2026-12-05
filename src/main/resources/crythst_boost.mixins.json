@@ -29,6 +29,7 @@
     "client.LevelExtractorMixin",
     "client.ModelFeatureRendererGpuMixin",
     "client.RenderTypeFeatureRendererGroupGpuMixin",
+    "client.SignBlockEntityTextCacheMixin",
     "client.StagedVertexBufferAccessor",
     "client.StagedVertexBufferDrawAccessor",
     "client.TextFeatureRendererGlyphMixin",
