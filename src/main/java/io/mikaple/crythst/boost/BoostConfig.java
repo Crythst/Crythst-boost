@@ -157,10 +157,11 @@ public final class BoostConfig {
     /** Optional hard cap for all non-player entities; 0 keeps vanilla. */
     public int clientEntityMaxDistance = 0;
     /**
-     * Nearest-N cap for display entities only. Hides only far display entities
-     * in extreme scenes; 0 keeps every display entity visible.
+     * Optional nearest-N cap for display entities only. Default 0 keeps every
+     * display entity visible. Do not enable when displays compose a single
+     * detailed model, because hiding individual displays leaves holes.
      */
-    public int clientDisplayEntityMaxCount = 2048;
+    public int clientDisplayEntityMaxCount = 0;
     /** Distance cap for dropped items. */
     public int clientItemEntityMaxDistance = 32;
     /** Distance cap for experience orbs. */
