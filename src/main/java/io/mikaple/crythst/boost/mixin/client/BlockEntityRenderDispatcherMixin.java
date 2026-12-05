@@ -28,10 +28,12 @@ public abstract class BlockEntityRenderDispatcherMixin {
                                           ModelFeatureRenderer.CrumblingOverlay breakProgress,
                                           boolean globallyRendered,
                                           CallbackInfoReturnable<BlockEntityRenderState> cir) {
-        if (!globallyRendered && blockEntity instanceof SignBlockEntity
-                && !ClientSignVisibilityBudget.allows(blockEntity)) {
-            cir.setReturnValue(null);
-            return;
+        if (!globallyRendered && blockEntity instanceof SignBlockEntity) {
+            if (ClientSignVisibilityBudget.hasNoText(blockEntity)
+                    || !ClientSignVisibilityBudget.allows(blockEntity)) {
+                cir.setReturnValue(null);
+                return;
+            }
         }
         if (ClientBlockEntityCulling.shouldCull(blockEntity, this.cameraPos, globallyRendered)) {
             cir.setReturnValue(null);

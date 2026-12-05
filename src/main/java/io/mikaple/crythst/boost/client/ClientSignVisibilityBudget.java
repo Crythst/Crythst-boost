@@ -5,6 +5,8 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.entity.SignText;
+import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Collections;
@@ -60,7 +62,7 @@ public final class ClientSignVisibilityBudget {
                 continue;
             }
             for (BlockEntity blockEntity : blockEntities) {
-                if (!(blockEntity instanceof SignBlockEntity)) {
+                if (!(blockEntity instanceof SignBlockEntity) || hasNoText(blockEntity)) {
                     continue;
                 }
                 double distanceSqr = blockEntity.getBlockPos().distToCenterSqr(cameraPos);
@@ -83,6 +85,21 @@ public final class ClientSignVisibilityBudget {
 
     public static void end() {
         allowed = null;
+    }
+
+    /**
+     * Whether both sign faces have no visible message. Such a sign only renders
+     * its terrain board, so extracting a block entity render state (and
+     * submitting four empty text lines per face) is wasted work.
+     */
+    public static boolean hasNoText(BlockEntity blockEntity) {
+        if (!(blockEntity instanceof SignBlockEntity sign)) {
+            return false;
+        }
+        SignText front = sign.getText(SignTextSlot.FRONT);
+        SignText back = sign.getText(SignTextSlot.BACK);
+        return (front == null || !front.hasMessage(false))
+                && (back == null || !back.hasMessage(false));
     }
 
     /** Whether the sign block entity may be extracted this frame. */
