@@ -47,7 +47,9 @@ public final class WireGraphRuntime {
                 ignored -> ByteBuffer.allocateDirect(BATCH * 16)
                         .order(ByteOrder.nativeOrder()));
         FLUSHING.set(true);
-        engine.setSuppressWireCallbacks(true);
+        // Wire neighbour callbacks stay enabled: the graph batches power
+        // calculation, but vanilla still owns canSurvive/shape handling for
+        // unsupported wires and the updates they cause.
         try {
             while (true) {
                 int count = engine.wireGraphDrain(output, BATCH);
@@ -94,7 +96,6 @@ public final class WireGraphRuntime {
                 }
             }
         } finally {
-            engine.setSuppressWireCallbacks(false);
             FLUSHING.set(false);
         }
     }

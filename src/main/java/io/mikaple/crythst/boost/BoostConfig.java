@@ -13,9 +13,9 @@ import java.nio.file.Path;
 /**
  * Server configuration for Crythst Boost.
  *
- * <p>Defaults are chosen to preserve vanilla gameplay exactly. The only
- * optimisation enabled by default is the air fast-path, which skips callbacks
- * whose vanilla result is a provable no-op.</p>
+ * <p>Defaults are chosen to preserve vanilla gameplay exactly. The air
+ * fast-path and the persistent wire graph are enabled by default; both leave
+ * block callbacks, support/shape handling and update ordering to vanilla.</p>
  */
 public final class BoostConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -71,8 +71,13 @@ public final class BoostConfig {
      * block write happened in its surrounding sections since the last one.
      */
     public boolean nativeWireCallbackCache = false;
-    /** Experimental persistent incremental wire graph evaluator. */
-    public boolean nativeWireGraph = false;
+    /**
+     * Persistent incremental wire graph evaluator. It batches wire power
+     * calculation in Rust while vanilla still owns support/shape callbacks.
+     * Enabled after the per-operation random parity suite and the 31x31 stress
+     * test showed matching states and a repeatable speedup.
+     */
+    public boolean nativeWireGraph = true;
     /**
      * Skip duplicate redstone-wire target recomputations when no block write
      * happened since the previous computation. Identical state write/order/

@@ -30,23 +30,28 @@ fn block_pos_hash(x: i32, y: i32, z: i32) -> u32 {
 /// bucket is stable. Iteration is bucket index 0..15, head to tail.
 pub fn source_order(pos: i64) -> [i64; 7] {
     let (x, y, z) = unpack(pos);
-    let mut buckets: [Vec<i64>; 16] = Default::default();
-    let mut insert = |px: i32, py: i32, pz: i32| {
+    let mut values = [0i64; 7];
+    let mut buckets = [0u8; 7];
+    let mut insert = |index: usize, px: i32, py: i32, pz: i32| {
         let hash = block_pos_hash(px, py, pz);
         let spread = hash ^ (hash >> 16);
-        let index = (spread & 15) as usize;
-        buckets[index].push(pack(px, py, pz));
+        values[index] = pack(px, py, pz);
+        buckets[index] = (spread & 15) as u8;
     };
-    insert(x, y, z);
-    for (dx, dy, dz) in JAVA_DIRECTIONS {
-        insert(x + dx, y + dy, z + dz);
+    insert(0, x, y, z);
+    for (index, (dx, dy, dz)) in JAVA_DIRECTIONS.iter().enumerate() {
+        insert(index + 1, x + dx, y + dy, z + dz);
     }
     let mut order = [0i64; 7];
     let mut slot = 0;
-    for bucket in buckets.iter() {
-        for value in bucket {
-            order[slot] = *value;
-            slot += 1;
+    // Seven entries never resize a default HashSet; iterating its 16 buckets
+    // in order is equivalent to a stable bucketed sort of the insertion list.
+    for bucket in 0..16u8 {
+        for index in 0..7 {
+            if buckets[index] == bucket {
+                order[slot] = values[index];
+                slot += 1;
+            }
         }
     }
     order

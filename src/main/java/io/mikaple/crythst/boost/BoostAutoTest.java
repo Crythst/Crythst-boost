@@ -27,7 +27,7 @@ public final class BoostAutoTest {
             boolean worldPassed = true;
             if (BoostConfig.get().nativeWireGraph || BoostConfig.get().nativeWireNetwork) {
                 ServerLevel level = server.overworld();
-                WireWorldRandomTest.Result world = WireWorldRandomTest.run(level, 20);
+                WireWorldRandomTest.Result world = WireWorldRandomTest.run(level, 100);
                 CrythstBoost.LOGGER.info("AUTOTEST world: {}", world.message());
                 if (!world.passed()) {
                     CrythstBoost.LOGGER.error("AUTOTEST world FAILED: {}", world.message());

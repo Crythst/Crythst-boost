@@ -1,8 +1,7 @@
 //! Native scheduling engine with the same observable order as vanilla's
 //! `CollectingNeighborUpdater`.
 
-use std::collections::HashMap;
-
+use crate::fasthash::FastMap;
 use crate::mask::SectionMask;
 use crate::pos::{
     direction, local_index, pack, relative, section_x, section_y, section_z, unpack, Direction,
@@ -297,9 +296,9 @@ pub struct Engine {
     count: i32,
     stack: Vec<Pending>,
     added: Vec<Pending>,
-    sections: HashMap<SectionKey, SectionData>,
-    section_versions: HashMap<SectionKey, u64>,
-    wire_signatures: HashMap<i64, u64>,
+    sections: FastMap<SectionKey, SectionData>,
+    section_versions: FastMap<SectionKey, u64>,
+    wire_signatures: FastMap<i64, u64>,
     /// Indexed by global block-state id. Zero means "unknown, execute".
     state_flags: Vec<u8>,
     /// `RedstoneWireBlock.POWER` for wire states, zero otherwise.
@@ -327,9 +326,9 @@ impl Engine {
             count: 0,
             stack: Vec::with_capacity(64),
             added: Vec::with_capacity(64),
-            sections: HashMap::new(),
-            section_versions: HashMap::new(),
-            wire_signatures: HashMap::new(),
+            sections: FastMap::default(),
+            section_versions: FastMap::default(),
+            wire_signatures: FastMap::default(),
             state_flags: Vec::new(),
             state_powers: Vec::new(),
             stats: Stats::default(),
@@ -490,16 +489,6 @@ impl Engine {
         self.rebuild_wire_graph();
     }
 
-    pub fn wire_graph_positions(&self, output: &mut Vec<i64>) {
-        if self.wire_graph_enabled {
-            self.wire_graph.positions(output);
-        }
-    }
-
-    pub fn wire_graph_remove(&mut self, pos: i64) {
-        self.wire_graph.remove_wire(pos);
-    }
-
     pub fn wire_graph_enqueue(&mut self, pos: i64) {
         if self.wire_graph_enabled && self.wire_graph.is_wire(pos) {
             self.wire_graph.enqueue(pos);
@@ -535,14 +524,15 @@ impl Engine {
     }
 
     fn enqueue_wire_neighbourhood(&mut self, pos: i64) {
-        // Conservative 5x5x5 box: getBestNeighborSignal reads six neighbours
-        // and getIncomingWireSignal reads horizontal + above/below second-order
-        // positions. Enqueuing every wire in a two-block radius guarantees the
-        // dirty worklist cannot miss a dependent wire.
+        // A wire depends on its four horizontal neighbours directly, and on
+        // above/below those neighbours through getIncomingWireSignal. A change
+        // at `pos` can therefore affect wires at most one block away on every
+        // axis; the 3x3x3 box covers those dependencies without the much larger
+        // 5x5x5 conservative scan.
         let (x, y, z) = unpack(pos);
-        for dx in -2..=2 {
-            for dy in -2..=2 {
-                for dz in -2..=2 {
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
                     if dx == 0 && dy == 0 && dz == 0 {
                         continue;
                     }

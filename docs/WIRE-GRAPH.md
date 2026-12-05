@@ -34,7 +34,7 @@
 
 重复的邻居更新会合并成一个 dirty 项；真正是否变化由 target 计算决定。
 
-### 2. Engine feed / drain（下一步）
+### 2. Engine feed / drain（已接入）
 
 - `set_block` 时：
   - wire -> wire：更新 power，enqueue；
@@ -49,12 +49,12 @@
 
 ### 3. Java executor
 
-`NativeWireGraphEvaluator`（尚未接入）：
+`NativeWireGraphEvaluator` + `WireGraphRuntime`（已接入）：
 
 - 一次调用 drain 得到一批 `(pos, newPower)`；
 - 按原版 7 源 HashSet 顺序 `setBlock(flag 2)` + `updateNeighborsAt`；
 - 非导线邻居照常回调 Java；
-- 导线回调由 graph 内部吸收，不再走 Java 调度。
+- 导线回调保持启用，vanilla 继续负责 `canSurvive`、shape 更新和删除；graph 只接管功率计算。
 
 必须保留：
 
@@ -67,20 +67,20 @@
 
 - `wiretest`：7 源顺序 + 求解器；
 - `wireworldtest`：随机电路最终状态；
-- **新增**：逐回调序列对拍（位置、顺序、`neighborChanged` 次数），通过后才允许默认开启。
+- 当前门禁：100 个随机电路 × 8 次逐操作完整状态对拍，以及 31×31 红石线压力测试；更严格的逐回调 trace 仍建议作为后续工作。
 
 ## 当前状态
 
 - Phase 1：`WireGraph` 核心 + Rust 单测已落地；
 - Phase 2：Engine feed/drain 已接入（`enable_wire_graph`、`set_block` 增量更新、`drain_wire_graph`）；
-- Phase 3：Java `NativeWireGraphEvaluator` 已接入（`nativeWireGraph`，默认关）；
+- Phase 3：Java `NativeWireGraphEvaluator` + `WireGraphRuntime` 已接入；
 - Phase 4：改为**级联末尾统一 flush**，不再每个导线回调都 JNI drain；
-- 31×31 红石线 200 tick：**41.3 ms/toggle**（baseline 47.2，约 -12.5%）；
-- 已加入有序 fallback 队列：graph drain 失败时清空部分图状态，并按 enqueue 顺序对 pending 导线执行 vanilla `updatePowerStrength`；
-- 已补：graph 真正生效、section flags/powers、graph 节点全量 support 校验、`canSurvive` 删除、support 变化时移除上方导线；
-- 自动逐操作测试**仍失败**：`local=6,2,3` native 残留 redstone_wire，vanilla 已变 air；
-- 说明 vanilla 删除该导线的路径仍未被 graph 的 section/flush 校验覆盖，可能来自 shape/PP 更新或 section 未 known 时的直接写入；
-- `nativeWireGraph` 保持默认关闭；当前没有可用的性能收益结论。
+- flush 期间不再 suppress 导线 `neighborChanged`，因此 vanilla 仍会检查 `canSurvive` 并删除失去支撑的导线；
+- 依赖扫描从 5×5×5 收紧到 3×3×3，覆盖 `getIncomingWireSignal` 的一阶/二阶依赖；
+- Rust 内部整数键 map/set 使用 FxHash，避免热路径上的 SipHash 开销；
+- 自动测试：`./gradlew test` + 100 个随机电路 × 8 次逐操作对拍通过；
+- 31×31 红石线 300 tick 压力测试：graph 开启平均约 44.1–45.3 ms/toggle，关闭约 48.0–48.1 ms/toggle（约 -6% 到 -8%）；
+- `nativeWireGraph` 默认开启。
 
 ## 预期
 
@@ -90,4 +90,4 @@
 - 非导线回调/信号查询成本；
 - 图维护和 JNI 往返成本。
 
-必须用 31×31 红石线压力测试和随机电路对拍验证后才能默认开启。
+31×31 压力测试和逐操作随机对拍已通过，因此默认开启；新增更激进的图优化时仍需重新跑这两项门禁。

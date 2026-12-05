@@ -40,10 +40,6 @@ public final class NativeBridge {
 
     public static native int wireGraphEnqueueBatch(long handle, long[] positions, int count);
 
-    public static native int wireGraphPositions(long handle, long[] output);
-
-    public static native void wireGraphRemove(long handle, long packedPos);
-
     public static native int wireGraphDrain(long handle, ByteBuffer output, int capacity);
 
     public static native int wireTargetPower(long handle, long packedPos, int blockSignal);

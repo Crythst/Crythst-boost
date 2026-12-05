@@ -10,6 +10,7 @@
 //! testable on their own and usable by a future region-tick host.
 
 mod engine;
+mod fasthash;
 mod mask;
 mod pos;
 mod record;

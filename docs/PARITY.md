@@ -176,7 +176,36 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 **限制**：批量应用改变了 vanilla 逐导线交错更新的 micro-timing；因此默认关闭，不能宣称与 vanilla 逐回调一致。默认 evaluator 仍是原版；要默认开启必须先做逐回调序列对拍。
 
-## 13. 可选计划刻 next-index
+## 13. 持久导线图（nativeWireGraph）
+
+`nativeWireGraph=true` 时，`NativeWireGraphEvaluator` 只把导线位置入队，`WireGraphRuntime` 在外层邻居级联结束时统一 drain：
+
+- Rust `WireGraph` 长期保存“位置 -> 当前功率”，dirty worklist 去重；
+- 每次方块写入把 3×3×3 内可能受影响的导线入队；
+- drain 用 section state 镜像计算 target，变化时返回 `(pos, power)`；
+- Java 按原版 7 源 HashSet 顺序执行 `setBlock(flag 2)` + `updateNeighborsAt`；
+- flush 期间**不抑制**导线 `neighborChanged`，因此 vanilla 仍然执行 `canSurvive`、shape 更新和失去支撑导线的删除。
+
+修正过程：
+
+- 早期版本在 flush 中 suppress 所有导线回调，只靠 graph 处理功率，导致无支撑导线不会像 vanilla 那样被删除，`wireworldtest` 在 `local=6,2,3` 首次暴露；
+- 改为保留导线回调后，vanilla 的 support/shape 路径自然触发，100 个随机电路 × 8 次逐操作对拍全部一致；
+- 依赖扫描从保守的 5×5×5 收紧到 3×3×3（覆盖 `getIncomingWireSignal` 的直接邻居和上/下二阶依赖）；
+- Rust 热路径 map/set 改用 FxHash，避免 SipHash；
+- `wireSourceOrder` 改为无堆分配的固定 7 项桶排序。
+
+31×31 红石线、300 tick、同一服务端环境下的重复测试：
+
+| 配置 | 平均耗时 |
+| --- | ---: |
+| `nativeWireGraph=false` | 约 48.0–48.1 ms/toggle |
+| `nativeWireGraph=true` | 约 44.1–45.3 ms/toggle |
+
+约 -6% 到 -8%。默认开启。
+
+**限制**：自动测试比较的是每次操作后的完整方块状态，不是逐回调 trace；但 graph 只替代目标功率计算，support/shape/非导线回调仍走 vanilla，因此没有改变回调顺序或随机数使用。
+
+## 14. 可选计划刻 next-index
 
 `nativeScheduledTicks` 只替换 `LevelTicks.sortContainersToTick` 的候选集合扫描，不替换：
 
@@ -196,7 +225,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 默认关闭；在计划刻对拍套件完成前不要默认开启。
 
-## 14. 端到端自测
+## 15. 端到端自测
 
 `/crythstboost selftest`：
 
@@ -210,7 +239,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 这不是完整的 tick-by-tick trace，但能在真实服务端上捕获绝大多数集成回归。
 
-## 15. 已知非玩法差异
+## 16. 已知非玩法差异
 
 1. 上述 debug listener 的全空气 Multi 极端情况；
 2. 达到链式上限时没有打印同样的 error 日志；

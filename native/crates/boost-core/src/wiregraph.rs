@@ -9,14 +9,16 @@
 //! power from its section mirror; the graph only owns the incremental
 //! node/dirty state and ordering.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
+
+use crate::fasthash::{FastMap, FastSet};
 
 /// A persistent graph of redstone-wire positions.
 #[derive(Default)]
 pub struct WireGraph {
-    powers: HashMap<i64, u8>,
+    powers: FastMap<i64, u8>,
     dirty: VecDeque<i64>,
-    queued: HashSet<i64>,
+    queued: FastSet<i64>,
 }
 
 impl WireGraph {
@@ -74,10 +76,6 @@ impl WireGraph {
 
     pub fn is_empty(&self) -> bool {
         self.powers.is_empty()
-    }
-
-    pub fn positions(&self, output: &mut Vec<i64>) {
-        output.extend(self.powers.keys().copied());
     }
 
     pub fn clear(&mut self) {

@@ -1,14 +1,12 @@
 package io.mikaple.crythst.boost.nativebridge;
 
 import io.mikaple.crythst.boost.CrythstBoost;
-import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -37,15 +35,13 @@ public final class SectionMirror {
     private final LongOpenHashSet known = new LongOpenHashSet();
     private final long[] scratch = new long[64];
     private final int[] stateScratch;
-    private final boolean graphEnabled;
     private boolean disabled;
 
-    public SectionMirror(ServerLevel level, long handle, boolean mirrorStates, boolean graphEnabled) {
+    public SectionMirror(ServerLevel level, long handle, boolean mirrorStates) {
         this.level = level;
         this.handle = handle;
         this.mirrorStates = mirrorStates;
         this.stateScratch = mirrorStates ? new int[4096] : null;
-        this.graphEnabled = graphEnabled;
     }
 
     /** Ensures the section containing {@code pos} is mirrored, if loaded. */
@@ -95,7 +91,6 @@ public final class SectionMirror {
             return;
         }
         LevelChunkSection section = sections[sectionIndex];
-        LongArrayList unsupportedWires = new LongArrayList();
 
         Arrays.fill(scratch, 0L);
         if (mirrorStates) {
@@ -109,13 +104,6 @@ public final class SectionMirror {
                         int index = (y << 8) | (z << 4) | x;
                         if (mirrorStates) {
                             stateScratch[index] = Block.getId(state);
-                        }
-                        if (state.is(Blocks.REDSTONE_WIRE)) {
-                            BlockPos worldPos = new BlockPos(
-                                    sectionX * 16 + x, sectionY * 16 + y, sectionZ * 16 + z);
-                            if (!state.canSurvive(level, worldPos)) {
-                                unsupportedWires.add(worldPos.asLong());
-                            }
                         }
                         if (!state.isAir()) {
                             scratch[index >>> 6] |= 1L << (index & 63);
@@ -135,9 +123,6 @@ public final class SectionMirror {
         }
         if (result == 0) {
             known.add(key);
-            for (int i = 0; i < unsupportedWires.size(); i++) {
-                NativeBridge.wireGraphRemove(handle, unsupportedWires.getLong(i));
-            }
         } else {
             disable("setSectionMask/setSectionStates returned " + result);
         }
@@ -156,16 +141,6 @@ public final class SectionMirror {
         }
         NativeBridge.setBlock(handle, pos.asLong(),
                 mirrorStates ? Block.getId(state) : 0, state.isAir());
-        if (graphEnabled) {
-            if (state.is(Blocks.REDSTONE_WIRE) && !state.canSurvive(level, pos)) {
-                NativeBridge.wireGraphRemove(handle, pos.asLong());
-            }
-            BlockPos above = pos.above();
-            BlockState aboveState = level.getBlockState(above);
-            if (aboveState.is(Blocks.REDSTONE_WIRE) && !aboveState.canSurvive(level, above)) {
-                NativeBridge.wireGraphRemove(handle, above.asLong());
-            }
-        }
     }
 
     /** Drops every mirrored section of an unloading chunk. */

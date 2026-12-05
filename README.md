@@ -129,7 +129,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "cacheWireUpdates": false,
   "nativeWireTarget": false,
   "nativeWireCallbackCache": false,
-  "nativeWireGraph": false,
+  "nativeWireGraph": true,
   "maxChainedUpdatesOverride": -1,
   "logEngineErrors": true,
   "debugStats": false,
@@ -149,7 +149,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `cacheWireUpdates` | 实验：同一导线在无方块写入时跳过重复功率计算；实测 31×31 红石线几乎无收益，默认关 |
 | `nativeWireTarget` | 实验：用 native section 状态镜像计算 redstone wire target；未知 section/信号源回退 Java，实测当前压力场景无收益，默认关 |
 | `nativeWireCallbackCache` | 实验：section 未变化时连导线 `neighborChanged` 整个回调都跳过；executed 降约 37%，但 31×31 压力总耗时变化很小，默认关 |
-| `nativeWireGraph` | 持久导线图 + 级联末尾批量 flush；自动逐操作测试仍发现 unsupported wire 残留，默认关闭，无有效性能结论 |
+| `nativeWireGraph` | 持久导线图 + 级联末尾批量 flush；导线功率由 Rust 计算，`canSurvive`/shape/非导线回调仍由 vanilla 执行。逐操作随机对拍与 31×31 压力测试通过，默认开启 |
 | `maxChainedUpdatesOverride` | `-1` 使用 Minecraft 传入的链式上限；不建议改 |
 | `logEngineErrors` | native 失败时是否打印堆栈 |
 | `debugStats` | `/crythstboost status` 显示更多计数 |
@@ -197,7 +197,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 
 ## 新架构方向
 
-`docs/WIRE-GRAPH.md` 记录了从“每次 BFS + 快照 + 批量 apply”切换到**持久导线图 + 增量 worklist** 的迁移方案。当前已落地 Rust `WireGraph` 核心和单测；Engine feed/drain 与 Java executor 尚未接入，所有实验开关默认关闭。
+`docs/WIRE-GRAPH.md` 记录了从“每次 BFS + 快照 + 批量 apply”切换到**持久导线图 + 增量 worklist** 的迁移方案。当前 `WireGraph`、Engine feed/drain、Java flush executor 均已接入；逐操作随机对拍通过，31×31 红石线压力测试相对关闭 graph 约有 6–8% 的平均耗时下降。
 
 ## Crythst 区域 tick 耦合
 
