@@ -74,8 +74,10 @@
 - Phase 1：`WireGraph` 核心 + Rust 单测已落地；
 - Phase 2：Engine feed/drain 已接入（`enable_wire_graph`、`set_block` 增量更新、`drain_wire_graph`）；
 - Phase 3：Java `NativeWireGraphEvaluator` 已接入（`nativeWireGraph`，默认关）；
-- 31×31 红石线 200 tick：约 **48.2 ms/toggle**，selftest PASSED；仍略慢于 baseline 47.2，主要卡在每次 drain 的 JNI/批处理和非导线回调；
-- 所有实验开关默认关闭，默认行为仍是 vanilla evaluator + native 邻居调度。
+- Phase 4：改为**级联末尾统一 flush**，不再每个导线回调都 JNI drain；
+- 31×31 红石线 200 tick：**41.3 ms/toggle**（baseline 47.2，约 -12.5%），selftest 和 `wireworldtest 50` 最终状态通过；
+- 限制：flush 发生在邻居级联末尾，非导线方块看到的中间态/回调顺序与 vanilla 不同，不能默认开启；
+- 默认行为仍是 vanilla evaluator + native 邻居调度。
 
 ## 预期
 

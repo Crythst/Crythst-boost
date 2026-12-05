@@ -33,6 +33,7 @@ public final class NativeEngine {
     private final ServerLevel level;
     private final int maxChained;
     private final SectionMirror sections;
+    private final boolean wireGraphEnabled;
     private long handle;
     private ByteBuffer input;
     private ByteBuffer output;
@@ -60,6 +61,7 @@ public final class NativeEngine {
         this.statsBuffer = ByteBuffer.allocateDirect(NativeStats.BYTES).order(ByteOrder.nativeOrder());
         boolean mirrorStates = skipNoop || config.nativeWireTarget || config.nativeWireCallbackCache;
         this.sections = new SectionMirror(level, handle, mirrorStates);
+        this.wireGraphEnabled = config.nativeWireGraph;
         if (skipNoop || config.nativeWireTarget || config.nativeWireCallbackCache) {
             int result = NativeBridge.setStateFlags(handle, BlockStateFlags.build());
             if (result == 0) {
@@ -335,6 +337,9 @@ public final class NativeEngine {
                 if (handle != 0) {
                     NativeBridge.reset(handle);
                 }
+            }
+            if (wireGraphEnabled && !failed && !destroyed) {
+                io.mikaple.crythst.boost.optimization.WireGraphRuntime.flush(level);
             }
         }
     }

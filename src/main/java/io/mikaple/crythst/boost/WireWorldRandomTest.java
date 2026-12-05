@@ -30,8 +30,8 @@ public final class WireWorldRandomTest {
     }
 
     public static Result run(ServerLevel level, int cases) {
-        if (!BoostConfig.get().nativeWireNetwork) {
-            return new Result(false, "nativeWireNetwork is disabled");
+        if (!BoostConfig.get().nativeWireNetwork && !BoostConfig.get().nativeWireGraph) {
+            return new Result(false, "nativeWireNetwork/nativeWireGraph is disabled");
         }
         Random random = new Random(0xC0FFEE_1234L ^ cases);
         for (int test = 0; test < cases; test++) {
@@ -40,11 +40,14 @@ public final class WireWorldRandomTest {
             int[] vanillaStates;
             try {
                 NativeWireNetworkEvaluator.forceVanilla = false;
+                io.mikaple.crythst.boost.optimization.NativeWireGraphEvaluator.forceVanilla = false;
                 nativeStates = buildAndSample(level, NATIVE_ORIGIN, spec);
                 NativeWireNetworkEvaluator.forceVanilla = true;
+                io.mikaple.crythst.boost.optimization.NativeWireGraphEvaluator.forceVanilla = true;
                 vanillaStates = buildAndSample(level, VANILLA_ORIGIN, spec);
             } finally {
                 NativeWireNetworkEvaluator.forceVanilla = false;
+                io.mikaple.crythst.boost.optimization.NativeWireGraphEvaluator.forceVanilla = false;
             }
             for (int index = 0; index < nativeStates.length; index++) {
                 if (nativeStates[index] != vanillaStates[index]) {
