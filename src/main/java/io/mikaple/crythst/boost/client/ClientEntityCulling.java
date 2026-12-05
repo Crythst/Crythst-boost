@@ -91,6 +91,14 @@ public final class ClientEntityCulling {
             if (!(entity instanceof Display display) || display.renderState() == null) {
                 return false;
             }
+            // Let a moved/rotated group tick once so old positions and passenger
+            // positions are refreshed before skipping resumes.
+            if (display.getX() != display.xOld || display.getY() != display.yOld
+                    || display.getZ() != display.zOld
+                    || display.getYRot() != display.yRotO
+                    || display.getXRot() != display.xRotO) {
+                return false;
+            }
             if (!(display instanceof DisplayTickStateAccessor state)) {
                 return false;
             }

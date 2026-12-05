@@ -5,6 +5,7 @@ import io.mikaple.crythst.boost.client.ClientDisplayGroupBake;
 import io.mikaple.crythst.boost.client.ClientSignVisibilityBudget;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.SectionMesh;
@@ -39,12 +40,15 @@ import java.util.Set;
 public abstract class LevelExtractorMixin {
     @Shadow
     private LevelRenderer levelRenderer;
+    @Shadow
+    private ClientLevel level;
 
     @Inject(method = "extractVisibleEntities", at = @At("HEAD"))
     private void crythstboost$clearDisplayGroups(Camera camera, Frustum frustum,
                                                  DeltaTracker deltaTracker,
                                                  LevelRenderState levelRenderState,
                                                  CallbackInfo ci) {
+        ClientDisplayGroupBake.checkLevel(this.level);
         ClientDisplayGroupBake.clearFrame();
     }
 
