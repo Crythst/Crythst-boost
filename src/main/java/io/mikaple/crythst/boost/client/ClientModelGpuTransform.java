@@ -41,7 +41,8 @@ import java.util.Map;
  *       their UVs are computed from world positions;</li>
  *   <li>only the Vulkan RenderPearl backend, every other backend keeps the
  *       vanilla CPU path;</li>
- *   <li>off unless {@code clientModelGpuTransform} is enabled;</li>
+ *   <li>enabled by default through {@code clientModelGpuTransform}; set it
+ *       to false to return to the vanilla CPU pose path;</li>
  *   <li>the per-frame path is blocking, exactly like the GUI text pilot.</li>
  * </ul>
  */

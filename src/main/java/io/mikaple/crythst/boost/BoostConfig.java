@@ -195,7 +195,7 @@ public final class BoostConfig {
      * yet. Requires the RenderPearl Vulkan backend, is blocking per frame, and
      * is disabled on OpenGL and every other backend. Default false.
      */
-    public boolean clientModelGpuTransform = false;
+    public boolean clientModelGpuTransform = true;
 
     public static BoostConfig get() {
         return instance;

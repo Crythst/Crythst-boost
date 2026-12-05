@@ -130,7 +130,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 
 ## 世界模型 GPU 变换（实验，Vulkan-only）
 
-`clientModelGpuTransform` 默认为 `false`。开启后处理通过
+`clientModelGpuTransform` 默认为 `true`。关闭后恢复 CPU pose；开启后处理通过
 `ModelFeatureRenderer` 提交的世界模型（大多数实体，以及使用 `Model` 的方块实体）：
 
 - 捕获 `Model.renderToBuffer`，用 identity 根 pose 写入根局部坐标，并记录原始
@@ -180,7 +180,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
   "clientTextCacheGlyphBudget": 32768,
   "clientNameTagMaxDistance": 48,
   "clientTextGpuTransform": false,
-  "clientModelGpuTransform": false
+  "clientModelGpuTransform": true
 }
 ```
 
