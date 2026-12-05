@@ -163,6 +163,7 @@ command pool 等仍按帧创建。同步和失败回退细节见
 - `clientNameTagMaxDistance`：默认 48，单位方块；`0` 完全保持 vanilla；
 - `clientSignMaxDistance`：告示牌专用距离上限，默认 `0`（不额外限制）；可设为 32 等值主动裁剪远处告示牌；
 - 空白告示牌（正反两面都没有可见文字）会在提取前直接跳过，不创建 block entity render state，也不提交空文本行；
+- `clientSkipStaticDisplayEntityTicks`：默认 `true`，跳过没有待处理更新且没有插值的静止展示实体 tick；有数据更新或插值时仍正常 tick；
 - `clientSignMaxCount`：每帧最多提取/提交的告示牌文字数量，默认 `1024`；在 `extractVisibleBlockEntities` 之前按距离选出最近的一批，未入选的告示牌方块实体不会执行 `extractRenderState`；告示牌板子属于地形 chunk 网格，仍然全部显示；`0` 关闭限制（全部文字都提取，32768 个告示牌时 CPU 开销很大）；
 - 玩家和没有 `entityType` 的 render state 永不剔除；
 - 只跳过文本提交，不改动实体本体、名称或 vanilla 的 `shouldShowName` 规则。

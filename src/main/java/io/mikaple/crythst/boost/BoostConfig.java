@@ -167,6 +167,13 @@ public final class BoostConfig {
      * Entities this far away are already beyond the configured render caps.
      */
     public int clientEntityTickDistance = 96;
+    /**
+     * Skip ticking display entities that are fully static: no pending render
+     * state update and no active transformation/position interpolation. This
+     * removes the per-tick cost of large display-built models without hiding
+     * them.
+     */
+    public boolean clientSkipStaticDisplayEntityTicks = true;
 
     /** Cache prepared text layout/glyph lists for repeated text submissions. */
     public boolean clientTextCache = true;

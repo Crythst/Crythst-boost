@@ -3,11 +3,13 @@ package io.mikaple.crythst.boost.client;
 import io.mikaple.crythst.boost.BoostConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.Vec3;
+import io.mikaple.crythst.boost.mixin.client.DisplayTickStateAccessor;
 
 /**
  * Additional client-side entity culling on top of vanilla's frustum and
@@ -50,6 +52,31 @@ public final class ClientEntityCulling {
             return distanceSqr >= square(config.clientProjectileMaxDistance);
         }
         return false;
+    }
+
+    /**
+     * Whether a display entity can skip its tick entirely. Static displays
+     * (including the many pieces of one detailed model) have nothing to update
+     * until a synced-data change or an active interpolation is pending.
+     */
+    public static boolean shouldSkipStaticDisplayTick(Entity entity) {
+        if (!BoostConfig.get().clientSkipStaticDisplayEntityTicks) {
+            return false;
+        }
+        if (!(entity instanceof Display display)) {
+            return false;
+        }
+        if (display.isPassenger() || display.isVehicle() || display.renderState() == null) {
+            return false;
+        }
+        if (!(display instanceof DisplayTickStateAccessor state)) {
+            return false;
+        }
+        return !state.crythstboost$updateRenderState()
+                && !state.crythstboost$updateStartTick()
+                && !state.crythstboost$updateInterpolationDuration()
+                && state.crythstboost$activeInterpolationDuration() <= 0
+                && state.crythstboost$posRotInterpolationDuration() <= 0;
     }
 
     public static boolean shouldSkipTick(Entity entity) {

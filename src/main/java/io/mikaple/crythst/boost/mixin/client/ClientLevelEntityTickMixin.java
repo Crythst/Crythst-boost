@@ -12,7 +12,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ClientLevel.class)
 public abstract class ClientLevelEntityTickMixin {
     @Inject(method = "tickNonPassenger", at = @At("HEAD"), cancellable = true)
-    private void crythstboost$skipFarEntityTick(Entity entity, CallbackInfo ci) {
+    private void crythstboost$skipEntityTick(Entity entity, CallbackInfo ci) {
+        if (ClientEntityCulling.shouldSkipStaticDisplayTick(entity)) {
+            // Keep the age/clock used by render-state interpolation moving
+            // without running baseTick/passenger logic.
+            entity.tickCount++;
+            ci.cancel();
+            return;
+        }
         if (ClientEntityCulling.shouldSkipTick(entity)) {
             ci.cancel();
         }
