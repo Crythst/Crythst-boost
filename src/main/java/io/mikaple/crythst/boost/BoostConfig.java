@@ -181,6 +181,8 @@ public final class BoostConfig {
     public int clientNameTagMaxDistance = 48;
     /** Optional shorter render distance for sign/hanging-sign block entities. */
     public int clientSignMaxDistance = 0;
+    /** Maximum visible sign block entities per frame; nearest are kept. 0 disables. */
+    public int clientSignMaxCount = 1024;
     /**
      * Experimental Vulkan-only path: move the GUI/HUD text glyph position
      * transform from the CPU into an in-place GPU compute pass over the staged

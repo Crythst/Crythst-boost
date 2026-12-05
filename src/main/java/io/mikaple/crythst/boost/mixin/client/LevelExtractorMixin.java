@@ -3,13 +3,20 @@ package io.mikaple.crythst.boost.mixin.client;
 import io.mikaple.crythst.boost.BoostConfig;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.world.level.block.entity.BlockEntityTypes;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Groups block entity states by type before submission.
@@ -25,9 +32,34 @@ public abstract class LevelExtractorMixin {
     private void crythstboost$batchBlockEntityStates(Camera camera, float partialTick,
                                                      LevelRenderState levelRenderState,
                                                      CallbackInfo ci) {
-        if (BoostConfig.get().clientBlockEntityTypeBatching) {
+        BoostConfig config = BoostConfig.get();
+        if (config.clientBlockEntityTypeBatching) {
             levelRenderState.blockEntityRenderStates.sort(
                     Comparator.comparingInt(state -> System.identityHashCode(state.blockEntityType)));
         }
+        if (config.clientSignMaxCount > 0) {
+            trimSigns(camera, levelRenderState, config.clientSignMaxCount);
+        }
+    }
+
+    private static void trimSigns(Camera camera, LevelRenderState levelRenderState, int limit) {
+        List<BlockEntityRenderState> signs = new ArrayList<>();
+        for (BlockEntityRenderState state : levelRenderState.blockEntityRenderStates) {
+            if (state.blockEntityType == BlockEntityTypes.SIGN
+                    || state.blockEntityType == BlockEntityTypes.HANGING_SIGN) {
+                signs.add(state);
+            }
+        }
+        if (signs.size() <= limit) {
+            return;
+        }
+        Vec3 cameraPos = camera.position();
+        signs.sort(Comparator.comparingDouble(state -> state.blockPos.distToCenterSqr(cameraPos)));
+        Set<BlockEntityRenderState> remove =
+                java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        for (int i = limit; i < signs.size(); i++) {
+            remove.add(signs.get(i));
+        }
+        levelRenderState.blockEntityRenderStates.removeIf(remove::contains);
     }
 }

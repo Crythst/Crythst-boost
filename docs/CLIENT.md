@@ -157,6 +157,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 
 - `clientNameTagMaxDistance`：默认 48，单位方块；`0` 完全保持 vanilla；
 - `clientSignMaxDistance`：告示牌专用距离上限，默认 `0`（不额外限制）；可设为 32 等值主动裁剪远处告示牌；
+- `clientSignMaxCount`：每帧最多提交的告示牌数量，默认 `1024`；超出时保留最近相机的一批，`0` 关闭；
 - 玩家和没有 `entityType` 的 render state 永不剔除；
 - 只跳过文本提交，不改动实体本体、名称或 vanilla 的 `shouldShowName` 规则。
 
@@ -185,6 +186,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
   "clientTextCacheGlyphBudget": 32768,
   "clientNameTagMaxDistance": 48,
   "clientSignMaxDistance": 0,
+  "clientSignMaxCount": 1024,
   "clientTextGpuTransform": true,
   "clientModelGpuTransform": true
 }

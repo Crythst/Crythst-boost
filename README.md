@@ -154,6 +154,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "clientTextCacheGlyphBudget": 32768,
   "clientNameTagMaxDistance": 48,
   "clientSignMaxDistance": 0,
+  "clientSignMaxCount": 1024,
   "clientTextGpuTransform": true,
   "clientModelGpuTransform": true
 }
@@ -195,6 +196,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `clientTextCacheGlyphBudget` | 文本缓存总 glyph 预算，运行时钳制到 1..1000000；用于限制缓存内存（默认 32768） |
 | `clientNameTagMaxDistance` | 实验：跳过该距离外的实体 name tag 提交，单位方块；玩家永不剔除，`0` 保持 vanilla（默认 48） |
 | `clientSignMaxDistance` | 告示牌/悬挂告示牌专用距离上限；`0` 不额外限制（默认 0） |
+| `clientSignMaxCount` | 每帧最多提交的告示牌数量，超出时保留离相机最近的；`0` 关闭（默认 1024） |
 | `clientTextGpuTransform` | 实验：Vulkan-only，把 HUD/界面文本和告示牌等世界文本 glyph 的位置矩阵从 CPU 移到 GPU compute，在 staged vertex buffer 上原地变换；每帧阻塞同步，OpenGL/其他后端自动回退 vanilla，默认开启 |
 | `clientModelGpuTransform` | 实验：Vulkan-only，把 `ModelFeatureRenderer` 提交的世界模型（实体和部分模型类方块实体）位置矩阵从 CPU 移到 GPU compute，在 staged world vertex buffer 上原地变换；当前只变换位置、不保证法线，覆盖 `ModelFeatureRenderer` 和 `BlockModelFeatureRenderer`，不覆盖自定义方块实体几何；每帧阻塞同步；排序型半透明 draw 会自动回退 CPU，默认开启 |
 
