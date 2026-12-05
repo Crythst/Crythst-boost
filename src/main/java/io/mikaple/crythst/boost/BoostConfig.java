@@ -179,6 +179,8 @@ public final class BoostConfig {
      * blocks. Players are never culled. 0 keeps vanilla name-tag rendering.
      */
     public int clientNameTagMaxDistance = 48;
+    /** Optional shorter render distance for sign/hanging-sign block entities. */
+    public int clientSignMaxDistance = 32;
     /**
      * Experimental Vulkan-only path: move the GUI/HUD text glyph position
      * transform from the CPU into an in-place GPU compute pass over the staged

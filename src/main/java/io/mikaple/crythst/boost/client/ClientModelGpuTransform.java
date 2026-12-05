@@ -113,7 +113,13 @@ public final class ClientModelGpuTransform {
             layout = null;
         }
         int startVertex = DRAW_VERTEX_COUNTS.getOrDefault(draw, 0);
-        if (layout == null) {
+        // Sorted draws use translucent index ordering computed from the
+        // original CPU-space vertices. Transforming those positions after
+        // sorting changes the visible order, so keep the whole draw on the
+        // vanilla CPU pose path. Count it so later unsorted runs keep offsets.
+        boolean sorted = ((StagedVertexBufferDrawAccessor) (Object) draw)
+                .crythstboost$quadSorting() != null;
+        if (layout == null || sorted) {
             // Keep draw-local counters correct even when this model's vertex
             // format cannot be transformed. Its vertices remain in world space
             // and are not added to RUNS.

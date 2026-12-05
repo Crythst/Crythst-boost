@@ -153,6 +153,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "clientTextCacheSize": 2048,
   "clientTextCacheGlyphBudget": 32768,
   "clientNameTagMaxDistance": 48,
+  "clientSignMaxDistance": 32,
   "clientTextGpuTransform": true,
   "clientModelGpuTransform": true
 }
@@ -193,8 +194,9 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `clientTextCacheSize` | 文本缓存最大条目数，运行时钳制到 1..8192，超限按 LRU 淘汰（默认 2048；关闭缓存请用 `clientTextCache=false`） |
 | `clientTextCacheGlyphBudget` | 文本缓存总 glyph 预算，运行时钳制到 1..1000000；用于限制缓存内存（默认 32768） |
 | `clientNameTagMaxDistance` | 实验：跳过该距离外的实体 name tag 提交，单位方块；玩家永不剔除，`0` 保持 vanilla（默认 48） |
+| `clientSignMaxDistance` | 告示牌/悬挂告示牌专用距离上限；大量告示牌场景可降低，`0` 不额外限制（默认 32） |
 | `clientTextGpuTransform` | 实验：Vulkan-only，把 HUD/界面文本 glyph 的位置矩阵从 CPU 移到 GPU compute，在原 GUI vertex buffer 上原地变换；每帧阻塞同步，OpenGL/其他后端自动回退 vanilla，默认开启 |
-| `clientModelGpuTransform` | 实验：Vulkan-only，把 `ModelFeatureRenderer` 提交的世界模型（实体和部分模型类方块实体）位置矩阵从 CPU 移到 GPU compute，在 staged world vertex buffer 上原地变换；当前只变换位置、不保证法线，不覆盖 `BlockModelFeatureRenderer`/自定义方块实体几何，每帧阻塞同步，默认开启 |
+| `clientModelGpuTransform` | 实验：Vulkan-only，把 `ModelFeatureRenderer` 提交的世界模型（实体和部分模型类方块实体）位置矩阵从 CPU 移到 GPU compute，在 staged world vertex buffer 上原地变换；当前只变换位置、不保证法线，不覆盖 `BlockModelFeatureRenderer`/自定义方块实体几何，每帧阻塞同步；排序型半透明 draw 会自动回退 CPU，默认开启 |
 
 文本缓存使用不可变内容快照（每个 glyph 的 codepoint、Style 和位置）作为 key，而不是 `FormattedCharSequence` 对象身份，因此可变组件内容变化后不会命中旧布局。单条文本最多缓存 1024 个 glyph，超长或 `obfuscated` 文本直接走 vanilla；字体 provider 变化（Force Unicode/日语选项）、资源包重载和断开连接时都会清空缓存。由于每次调用需要遍历一次文本生成/比较快照，长文本会多一次 O(glyphs) 成本；单条超长文本不缓存。
 

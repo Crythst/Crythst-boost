@@ -61,6 +61,10 @@ Vanilla 已经做实体视锥和 per-entity render distance 检查。这里再�
 
 玩家永远不会被剔除。
 
+## 半透明模型
+
+世界模型 GPU transform 只处理不参与 translucent quad sorting 的 draw。排序型半透明 draw 会保留原版 CPU pose，否则在 GPU 变换位置后会破坏上传前计算好的半透明索引顺序。
+
 ## 可选 tick 剔除
 
 - `clientBlockEntityTickDistance`：默认 64。超过该距离不 tick 方块实体；信标、潮涌核心、末地折跃门等全局渲染类型除外。
@@ -152,6 +156,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 `EntityRenderer.submitNameDisplay` 在每帧提交 name tag 前检查 `EntityRenderState.distanceToCameraSq`（vanilla 提取 render state 时已计算）：
 
 - `clientNameTagMaxDistance`：默认 48，单位方块；`0` 完全保持 vanilla；
+- `clientSignMaxDistance`：告示牌专用距离上限，默认 32；设为 `0` 不额外限制；
 - 玩家和没有 `entityType` 的 render state 永不剔除；
 - 只跳过文本提交，不改动实体本体、名称或 vanilla 的 `shouldShowName` 规则。
 
@@ -179,6 +184,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
   "clientTextCacheSize": 2048,
   "clientTextCacheGlyphBudget": 32768,
   "clientNameTagMaxDistance": 48,
+  "clientSignMaxDistance": 32,
   "clientTextGpuTransform": true,
   "clientModelGpuTransform": true
 }

@@ -7,6 +7,7 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -45,6 +46,12 @@ public final class ClientBlockEntityCulling {
         int maxDistance = globallyRendered
                 ? config.clientGlobalBlockEntityMaxDistance
                 : config.clientBlockEntityMaxDistance;
+        if (!globallyRendered && config.clientSignMaxDistance > 0
+                && blockEntity instanceof SignBlockEntity) {
+            maxDistance = maxDistance > 0
+                    ? Math.min(maxDistance, config.clientSignMaxDistance)
+                    : config.clientSignMaxDistance;
+        }
         if (maxDistance > 0 && cameraPos != null) {
             double dx = blockEntity.getBlockPos().getX() + 0.5 - cameraPos.x;
             double dy = blockEntity.getBlockPos().getY() + 0.5 - cameraPos.y;
