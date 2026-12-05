@@ -10,6 +10,7 @@ import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -99,14 +100,41 @@ public final class ClientSignVisibilityBudget {
 
     /**
      * Redirect target for {@code SectionMesh.getRenderableBlockEntities()}.
-     * Sections without a selected sign return an empty list so vanilla skips
-     * the per-block-entity extraction loop for them entirely.
+     * Sections without a selected sign drop their signs, but must still return
+     * chests, moving pistons and every other block entity. Sections with no
+     * signs at all are returned untouched without allocation.
      */
     public static List<BlockEntity> visibleBlockEntities(SectionMesh mesh) {
         if (allowedMeshes == null || allowedMeshes.contains(mesh)) {
             return mesh.getRenderableBlockEntities();
         }
-        return List.of();
+        List<BlockEntity> all = mesh.getRenderableBlockEntities();
+        if (all.isEmpty()) {
+            return all;
+        }
+        boolean hasSign = false;
+        boolean hasNonSign = false;
+        for (int i = 0; i < all.size(); i++) {
+            if (all.get(i) instanceof SignBlockEntity) {
+                hasSign = true;
+            } else {
+                hasNonSign = true;
+            }
+        }
+        if (!hasSign) {
+            return all;
+        }
+        if (!hasNonSign) {
+            return List.of();
+        }
+        List<BlockEntity> filtered = new ArrayList<>(all.size());
+        for (int i = 0; i < all.size(); i++) {
+            BlockEntity blockEntity = all.get(i);
+            if (!(blockEntity instanceof SignBlockEntity)) {
+                filtered.add(blockEntity);
+            }
+        }
+        return filtered;
     }
 
     /**
