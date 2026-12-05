@@ -35,6 +35,7 @@ dependencies {
 }
 
 def jfrFile = providers.gradleProperty('boostJfr').getOrNull()
+def autoTest = providers.gradleProperty('autoTest').map { it.toBoolean() }.getOrElse(false)
 
 loom {
     mods {
@@ -50,6 +51,9 @@ loom {
             vmArgs '-Xms512m', '-Xmx2G'
             if (jfrFile != null) {
                 vmArgs "-XX:StartFlightRecording=filename=${jfrFile},settings=profile,dumponexit=true"
+            }
+            if (autoTest) {
+                vmArgs '-Dcrythstboost.autoTest=true'
             }
         }
     }
@@ -152,4 +156,6 @@ jar {
 
 test {
     useJUnitPlatform()
+    // Native resources are extracted by NativeLoader from the main resources.
+    dependsOn tasks.named('processResources')
 }

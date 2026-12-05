@@ -148,6 +148,10 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew build -PskipRust=true
+      - name: Headless auto-test
+        run: |
+          chmod +x scripts/auto-test.sh
+          scripts/auto-test.sh /tmp/crythst-boost-autotest.log
       - uses: actions/upload-artifact@v4
         with:
           name: crythst-boost-jar

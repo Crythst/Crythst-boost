@@ -32,6 +32,7 @@ public final class CrythstBoost implements ModInitializer {
 
         ServerChunkEvents.CHUNK_UNLOAD.register(BoostServer::onChunkUnload);
         ServerLifecycleEvents.SERVER_STARTED.register(BoostServer::ensureInstalled);
+        ServerLifecycleEvents.SERVER_STARTED.register(BoostAutoTest::onServerStarted);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> BoostServer.shutdown());
         ServerTickEvents.END_SERVER_TICK.register(server -> StressTest.tick());
         CrythstBoostCommand.register();
