@@ -156,12 +156,6 @@ public final class BoostConfig {
     public boolean clientEntityCulling = true;
     /** Optional hard cap for all non-player entities; 0 keeps vanilla. */
     public int clientEntityMaxDistance = 0;
-    /**
-     * Optional nearest-N cap for display entities only. Default 0 keeps every
-     * display entity visible. Do not enable when displays compose a single
-     * detailed model, because hiding individual displays leaves holes.
-     */
-    public int clientDisplayEntityMaxCount = 0;
     /** Distance cap for dropped items. */
     public int clientItemEntityMaxDistance = 32;
     /** Distance cap for experience orbs. */

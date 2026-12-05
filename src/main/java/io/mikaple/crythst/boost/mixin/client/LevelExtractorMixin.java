@@ -1,18 +1,13 @@
 package io.mikaple.crythst.boost.mixin.client;
 
 import io.mikaple.crythst.boost.BoostConfig;
-import io.mikaple.crythst.boost.client.ClientDisplayEntityBudget;
 import io.mikaple.crythst.boost.client.ClientSignVisibilityBudget;
 import net.minecraft.client.Camera;
-import net.minecraft.client.DeltaTracker;
-import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTypes;
 import net.minecraft.world.phys.Vec3;
@@ -22,7 +17,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -42,35 +36,6 @@ import java.util.Set;
 public abstract class LevelExtractorMixin {
     @Shadow
     private LevelRenderer levelRenderer;
-    @Shadow
-    private ClientLevel level;
-
-    @Inject(method = "extractVisibleEntities", at = @At("HEAD"))
-    private void crythstboost$beginDisplayBudget(Camera camera, Frustum frustum,
-                                                 DeltaTracker deltaTracker,
-                                                 LevelRenderState levelRenderState,
-                                                 CallbackInfo ci) {
-        ClientDisplayEntityBudget.begin(this.level, camera, frustum,
-                BoostConfig.get().clientDisplayEntityMaxCount);
-    }
-
-    @Inject(method = "extractVisibleEntities", at = @At("RETURN"))
-    private void crythstboost$endDisplayBudget(Camera camera, Frustum frustum,
-                                               DeltaTracker deltaTracker,
-                                               LevelRenderState levelRenderState,
-                                               CallbackInfo ci) {
-        ClientDisplayEntityBudget.end();
-    }
-
-    @Inject(method = "isEntityVisible", at = @At("HEAD"), cancellable = true)
-    private void crythstboost$filterDisplayEntity(Entity entity, Frustum frustum,
-                                                  double camX, double camY, double camZ,
-                                                  float partialTicks, long chunkFadeDuration,
-                                                  CallbackInfoReturnable<Boolean> cir) {
-        if (!ClientDisplayEntityBudget.allows(entity)) {
-            cir.setReturnValue(false);
-        }
-    }
 
     @Redirect(method = "extractVisibleBlockEntities",
             at = @At(value = "INVOKE",

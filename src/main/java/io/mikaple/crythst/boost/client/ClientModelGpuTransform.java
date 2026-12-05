@@ -184,7 +184,7 @@ public final class ClientModelGpuTransform {
         if (!blockCapturing || draw == null) {
             for (BakedQuad quad : quads) {
                 setBlockTint(instance, quad, baseTintColor, tintLayers);
-                ClientItemQuadRenderer.putBakedQuad(buffer, pose, quad, instance);
+                buffer.putBakedQuad(pose, quad, instance);
             }
             return;
         }
@@ -203,7 +203,7 @@ public final class ClientModelGpuTransform {
             CountingConsumer fallback = new CountingConsumer(buffer);
             for (BakedQuad quad : quads) {
                 setBlockTint(instance, quad, baseTintColor, tintLayers);
-                ClientItemQuadRenderer.putBakedQuad(fallback, pose, quad, instance);
+                fallback.putBakedQuad(pose, quad, instance);
             }
             if (fallback.count > 0) {
                 DRAW_VERTEX_COUNTS.put(draw, startVertex + fallback.count);

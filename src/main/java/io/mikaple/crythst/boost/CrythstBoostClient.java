@@ -1,7 +1,6 @@
 package io.mikaple.crythst.boost;
 
 import io.mikaple.crythst.boost.client.ClientBlockEntityStateCache;
-import io.mikaple.crythst.boost.client.ClientDisplayModelCache;
 import io.mikaple.crythst.boost.client.ClientGpuTransformProbe;
 import io.mikaple.crythst.boost.client.ClientTextCache;
 import io.mikaple.crythst.boost.client.ClientVulkanTransformProbe;
@@ -25,7 +24,7 @@ public final class CrythstBoostClient implements ClientModInitializer {
                 "Crythst Boost client culling: blockEntities={}, maxDistance={}, "
                         + "frustum={}, stateCache={}, typeBatching={}, "
                         + "globalMaxDistance={}, beTickDistance={}, "
-                        + "entityCulling={}, entityTickDistance={}, displayEntityMaxCount={}, "
+                        + "entityCulling={}, entityTickDistance={}, "
                         + "textCache={}, textCacheSize={}, textCacheGlyphBudget={}, "
                         + "nameTagMaxDistance={}, signMaxDistance={}, signMaxCount={}, "
                         + "textGpuTransform={}, modelGpuTransform={}",
@@ -38,7 +37,6 @@ public final class CrythstBoostClient implements ClientModInitializer {
                 config.clientBlockEntityTickDistance,
                 config.clientEntityCulling,
                 config.clientEntityTickDistance,
-                config.clientDisplayEntityMaxCount,
                 config.clientTextCache,
                 config.clientTextCacheSize,
                 config.clientTextCacheGlyphBudget,
@@ -59,7 +57,6 @@ public final class CrythstBoostClient implements ClientModInitializer {
                     @Override
                     public void onResourceManagerReload(ResourceManager manager) {
                         ClientBlockEntityStateCache.clear();
-                        ClientDisplayModelCache.clear();
                         ClientTextCache.clear();
                     }
                 });
