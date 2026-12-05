@@ -5,13 +5,15 @@ use std::collections::HashMap;
 
 use crate::mask::SectionMask;
 use crate::pos::{
-    direction, local_index, relative, section_x, section_y, section_z, Direction, UPDATE_ORDER,
+    direction, local_index, pack, relative, section_x, section_y, section_z, unpack, Direction,
+    UPDATE_ORDER,
 };
 use crate::record::{
     RawRecord, EXEC_FULL, EXEC_MULTI_DIR, EXEC_MULTI_INIT, EXEC_SHAPE, EXEC_SIMPLE, KIND_FULL,
     KIND_MULTI, KIND_SHAPE, KIND_SIMPLE,
 };
 use crate::stats::Stats;
+use crate::wiregraph::WireGraph;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct SectionKey {
@@ -286,6 +288,8 @@ pub struct Engine {
     skip_noop: bool,
     wire_callback_cache: bool,
     suppress_wire_callbacks: bool,
+    wire_graph_enabled: bool,
+    wire_graph: WireGraph,
     /// Whether `FeatureFlags.REDSTONE_EXPERIMENTS` is on for this level.
     redstone_experiments: bool,
     active: bool,
@@ -315,6 +319,8 @@ impl Engine {
             skip_noop,
             wire_callback_cache: false,
             suppress_wire_callbacks: false,
+            wire_graph_enabled: false,
+            wire_graph: WireGraph::new(),
             redstone_experiments,
             active: false,
             count: 0,
@@ -395,6 +401,19 @@ impl Engine {
         if states.len() != 4096 {
             return;
         }
+        if self.wire_graph_enabled {
+            for (index, state_id) in states.iter().enumerate() {
+                if self.flags(*state_id) & FLAG_REDSTONE_WIRE != 0 {
+                    let x = sx * 16 + (index & 15) as i32;
+                    let z = sz * 16 + ((index >> 4) & 15) as i32;
+                    let y = sy * 16 + (index >> 8) as i32;
+                    self.wire_graph.insert_wire(
+                        pack(x, y, z),
+                        self.wire_power(*state_id),
+                    );
+                }
+            }
+        }
         let key = SectionKey {
             x: sx,
             y: sy,
@@ -454,6 +473,106 @@ impl Engine {
                 data.states[index] = state_id;
             }
         }
+        if self.wire_graph_enabled {
+            if self.flags(state_id) & FLAG_REDSTONE_WIRE != 0 {
+                self.wire_graph.set_power(pos, self.wire_power(state_id));
+                self.wire_graph.enqueue(pos);
+            } else {
+                self.wire_graph.remove_wire(pos);
+            }
+            self.enqueue_wire_neighbourhood(pos);
+        }
+    }
+
+    pub fn enable_wire_graph(&mut self, enabled: bool) {
+        self.wire_graph_enabled = enabled;
+        self.rebuild_wire_graph();
+    }
+
+    pub fn wire_graph_enqueue(&mut self, pos: i64) {
+        if self.wire_graph_enabled && self.wire_graph.is_wire(pos) {
+            self.wire_graph.enqueue(pos);
+        }
+    }
+
+    fn rebuild_wire_graph(&mut self) {
+        self.wire_graph.clear();
+        if !self.wire_graph_enabled {
+            return;
+        }
+        let keys: Vec<SectionKey> = self.sections.keys().copied().collect();
+        for key in keys {
+            let Some(data) = self.sections.get(&key) else {
+                continue;
+            };
+            if data.states.len() != 4096 {
+                continue;
+            }
+            for index in 0..4096 {
+                let state_id = data.states[index];
+                if self.flags(state_id) & FLAG_REDSTONE_WIRE != 0 {
+                    let x = key.x * 16 + (index & 15) as i32;
+                    let z = key.z * 16 + ((index >> 4) & 15) as i32;
+                    let y = key.y * 16 + (index >> 8) as i32;
+                    self.wire_graph.insert_wire(
+                        pack(x, y, z),
+                        self.wire_power(state_id),
+                    );
+                }
+            }
+        }
+    }
+
+    fn enqueue_wire_neighbourhood(&mut self, pos: i64) {
+        const OFFSETS: [(i32, i32, i32); 15] = [
+            (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0),
+            (-1, 1, 0), (1, 1, 0), (0, 1, -1), (0, 1, 1),
+            (-1, -1, 0), (1, -1, 0), (0, -1, -1), (0, -1, 1), (0, 0, 0),
+        ];
+        let (x, y, z) = unpack(pos);
+        for (dx, dy, dz) in OFFSETS {
+            let candidate = pack(x + dx, y + dy, z + dz);
+            if self.wire_graph.is_wire(candidate) {
+                self.wire_graph.enqueue(candidate);
+            }
+        }
+    }
+
+    /// Drains incremental wire changes. Returns -1 when a fallback is needed;
+    /// the graph is then rebuilt from the section mirror on the next call.
+    pub fn drain_wire_graph(&mut self, max_changes: usize, output: &mut Vec<(i64, u8)>) -> i32 {
+        if !self.wire_graph_enabled {
+            return 0;
+        }
+        if self.wire_graph.is_empty() && !self.sections.is_empty() {
+            self.rebuild_wire_graph();
+        }
+        while output.len() < max_changes {
+            let Some(pos) = self.wire_graph.next_dirty() else {
+                break;
+            };
+            let Some(state_id) = self.state_at(pos) else {
+                self.wire_graph.remove_wire(pos);
+                continue;
+            };
+            if self.flags(state_id) & FLAG_REDSTONE_WIRE == 0 {
+                self.wire_graph.remove_wire(pos);
+                continue;
+            }
+            let target = self.wire_target_full(pos);
+            if target < 0 {
+                self.wire_graph.enqueue(pos);
+                return -1;
+            }
+            let old = self.wire_graph.power(pos).unwrap_or(0);
+            let new = target as u8;
+            if new != old {
+                self.wire_graph.set_power(pos, new);
+                self.enqueue_wire_neighbourhood(pos);
+                output.push((pos, new));
+            }
+        }
+        output.len() as i32
     }
 
     #[inline]

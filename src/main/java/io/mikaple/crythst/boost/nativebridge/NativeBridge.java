@@ -34,6 +34,12 @@ public final class NativeBridge {
 
     public static native void setSuppressWireCallbacks(long handle, boolean enabled);
 
+    public static native void setWireGraphEnabled(long handle, boolean enabled);
+
+    public static native void wireGraphEnqueue(long handle, long packedPos);
+
+    public static native int wireGraphDrain(long handle, ByteBuffer output, int capacity);
+
     public static native int wireTargetPower(long handle, long packedPos, int blockSignal);
 
     public static native int wireTargetFull(long handle, long packedPos);

@@ -213,6 +213,74 @@ pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_s
 }
 
 #[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_setWireGraphEnabled(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    enabled: jboolean,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        if let Some(engine) = engine_mut(handle) {
+            engine.enable_wire_graph(enabled != JNI_FALSE);
+        }
+    }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_wireGraphEnqueue(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    packed_pos: jlong,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        if let Some(engine) = engine_mut(handle) {
+            engine.wire_graph_enqueue(packed_pos);
+        }
+    }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_wireGraphDrain(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    output: JByteBuffer,
+    capacity: jint,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+        let Some(engine) = engine_mut(handle) else {
+            return JNI_ERR;
+        };
+        if capacity < 0 {
+            return JNI_ERR;
+        }
+        let needed = (capacity as usize) * 16;
+        if env.get_direct_buffer_capacity(&output).unwrap_or(0) < needed {
+            return JNI_ERR;
+        }
+        let ptr = match env.get_direct_buffer_address(&output) {
+            Ok(ptr) => ptr,
+            Err(_) => return JNI_ERR,
+        };
+        let mut changes = Vec::new();
+        let count = engine.drain_wire_graph(capacity as usize, &mut changes);
+        if count < 0 {
+            return JNI_ERR;
+        }
+        for (slot, (pos, power)) in changes.iter().enumerate() {
+            let base = ptr.add(slot * 16);
+            let pos_bytes = pos.to_ne_bytes();
+            let power_bytes = (*power as u64).to_ne_bytes();
+            ptr::copy_nonoverlapping(pos_bytes.as_ptr(), base, 8);
+            ptr::copy_nonoverlapping(power_bytes.as_ptr(), base.add(8), 8);
+        }
+        changes.len() as jint
+    }));
+    result.unwrap_or(JNI_ERR)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_setSuppressWireCallbacks(
     _env: JNIEnv,
     _class: JClass,

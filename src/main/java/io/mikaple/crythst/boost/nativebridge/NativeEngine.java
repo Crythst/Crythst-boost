@@ -71,6 +71,7 @@ public final class NativeEngine {
             }
         }
         NativeBridge.setWireCallbackCache(handle, config.nativeWireCallbackCache);
+        NativeBridge.setWireGraphEnabled(handle, config.nativeWireGraph);
     }
 
     public ServerLevel level() {
@@ -113,6 +114,25 @@ public final class NativeEngine {
             return -1;
         }
         return NativeBridge.wireTargetPower(handle, pos.asLong(), blockSignal);
+    }
+
+    public void setWireGraphEnabled(boolean enabled) {
+        if (!failed && !destroyed && handle != 0) {
+            NativeBridge.setWireGraphEnabled(handle, enabled);
+        }
+    }
+
+    public void wireGraphEnqueue(BlockPos pos) {
+        if (!failed && !destroyed && handle != 0) {
+            NativeBridge.wireGraphEnqueue(handle, pos.asLong());
+        }
+    }
+
+    public int wireGraphDrain(ByteBuffer output, int capacity) {
+        if (failed || destroyed || handle == 0) {
+            return -1;
+        }
+        return NativeBridge.wireGraphDrain(handle, output, capacity);
     }
 
     /** Full native target (assumes block signal 0), or -1 on fallback. */

@@ -3,6 +3,7 @@ package io.mikaple.crythst.boost.mixin;
 import io.mikaple.crythst.boost.BoostConfig;
 import io.mikaple.crythst.boost.nativebridge.NativeBridge;
 import io.mikaple.crythst.boost.optimization.CachedDefaultRedstoneWireEvaluator;
+import io.mikaple.crythst.boost.optimization.NativeWireGraphEvaluator;
 import io.mikaple.crythst.boost.optimization.NativeWireNetworkEvaluator;
 import io.mikaple.crythst.boost.optimization.NativeWireTargetEvaluator;
 import io.mikaple.crythst.boost.optimization.OptimizedDefaultRedstoneWireEvaluator;
@@ -34,7 +35,10 @@ public abstract class RedstoneWireBlockMixin {
         if (!NativeBridge.AVAILABLE || !(this.evaluator instanceof DefaultRedstoneWireEvaluator)) {
             return;
         }
-        if (BoostConfig.get().nativeWireNetwork) {
+        if (BoostConfig.get().nativeWireGraph) {
+            this.evaluator = new NativeWireGraphEvaluator(
+                    (RedstoneWireBlock) (Object) this);
+        } else if (BoostConfig.get().nativeWireNetwork) {
             this.evaluator = new NativeWireNetworkEvaluator(
                     (RedstoneWireBlock) (Object) this);
         } else if (BoostConfig.get().nativeWireTarget) {
