@@ -8,9 +8,7 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityWithBoundingBoxRenderer;
 import net.minecraft.client.renderer.blockentity.BrushableBlockRenderer;
 import net.minecraft.client.renderer.blockentity.CopperGolemStatueBlockRenderer;
-import net.minecraft.client.renderer.blockentity.DecoratedPotRenderer;
 import net.minecraft.client.renderer.blockentity.LecternRenderer;
-import net.minecraft.client.renderer.blockentity.PistonHeadRenderer;
 import net.minecraft.client.renderer.blockentity.ShelfRenderer;
 import net.minecraft.client.renderer.blockentity.SkullBlockRenderer;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
@@ -115,15 +113,20 @@ public final class ClientBlockEntityStateCache {
         return renderer.shouldRender(blockEntity, cameraPos);
     }
 
+    /**
+     * Renderers whose extracted state is static between block-state/data
+     * changes. Animated renderers must stay out: their state carries
+     * partial-tick offsets or game-time progress that {@code extractBase} does
+     * not refresh, so caching would freeze or stutter the animation. Pistons
+     * and decorated pots are the known cases.
+     */
     private static boolean isCacheable(BlockEntityRenderer<?, ?> renderer) {
         return renderer instanceof AbstractSignRenderer
                 || renderer instanceof BannerRenderer
                 || renderer instanceof SkullBlockRenderer
-                || renderer instanceof DecoratedPotRenderer
                 || renderer instanceof LecternRenderer
                 || renderer instanceof ShelfRenderer
                 || renderer instanceof BrushableBlockRenderer
-                || renderer instanceof PistonHeadRenderer
                 || renderer instanceof CopperGolemStatueBlockRenderer
                 || renderer instanceof BlockEntityWithBoundingBoxRenderer;
     }
