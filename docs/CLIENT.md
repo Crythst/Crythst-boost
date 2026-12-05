@@ -82,7 +82,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 
 不能用 `FormattedCharSequence` 对象身份作为 key：`Language.getVisualOrder` 返回的是围绕可变组件的 lambda，组件内容变化时 sequence 对象不会更换，旧 key 会命中过期布局。这里每次调用先遍历文本生成快照，再查缓存；缓存未命中时也用该快照执行 `prepareText`，保证缓存键与实际布局内容一致。
 
-缓存使用有界 LRU（`clientTextCacheSize`，默认 2048，运行时钳制到 1..8192）。`clientTextCache=false` 才是关闭缓存的开关。单条文本最多缓存 1024 个 glyph，超长条目直接拒绝缓存；`obfuscated` 文本也不会缓存，因为 vanilla 会故意随机化 glyph，而且这个检查发生在查询缓存之前。字体 provider 变化（Force Unicode/日语选项）、资源包重载和断开连接时都会清空缓存。
+缓存使用有界 LRU（`clientTextCacheSize`，默认 2048，运行时钳制到 1..8192）和总 glyph 预算（`clientTextCacheGlyphBudget`，默认 32768，运行时钳制到 1..1000000）。`clientTextCache=false` 才是关闭缓存的开关。单条文本最多缓存 1024 个 glyph，超长条目直接拒绝缓存；`obfuscated` 文本也不会缓存，因为 vanilla 会故意随机化 glyph，而且这个检查发生在查询缓存之前。字体 provider 变化（Force Unicode/日语选项）、资源包重载和断开连接时都会清空缓存。
 
 代价：每次命中仍需要 O(glyphs) 生成并比较快照（不使用只靠 hash 的 key，避免碰撞返回错误文本）。这比完整的 glyph 查找/`TextRenderable` 创建/bounds 计算便宜，但超长文本不会进入缓存。
 
@@ -158,6 +158,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
   "clientEntityTickDistance": 96,
   "clientTextCache": true,
   "clientTextCacheSize": 2048,
+  "clientTextCacheGlyphBudget": 32768,
   "clientNameTagMaxDistance": 48,
   "clientTextGpuTransform": false
 }

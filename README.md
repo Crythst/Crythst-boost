@@ -151,6 +151,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "clientEntityTickDistance": 96,
   "clientTextCache": true,
   "clientTextCacheSize": 2048,
+  "clientTextCacheGlyphBudget": 32768,
   "clientNameTagMaxDistance": 48,
   "clientTextGpuTransform": false
 }
@@ -189,6 +190,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `clientEntityTickDistance` | 超过该距离不 tick 客户端实体动画/插值；`0` 保持 vanilla（默认 96） |
 | `clientTextCache` | 缓存重复文本的 `Font.prepareText` 布局/字形列表，覆盖世界文本和 HUD/聊天/界面文本（默认开） |
 | `clientTextCacheSize` | 文本缓存最大条目数，运行时钳制到 1..8192，超限按 LRU 淘汰（默认 2048；关闭缓存请用 `clientTextCache=false`） |
+| `clientTextCacheGlyphBudget` | 文本缓存总 glyph 预算，运行时钳制到 1..1000000；用于限制缓存内存（默认 32768） |
 | `clientNameTagMaxDistance` | 实验：跳过该距离外的实体 name tag 提交，单位方块；玩家永不剔除，`0` 保持 vanilla（默认 48） |
 | `clientTextGpuTransform` | 实验：Vulkan-only，把 HUD/界面文本 glyph 的位置矩阵从 CPU 移到 GPU compute，在原 GUI vertex buffer 上原地变换；每帧阻塞同步，OpenGL/其他后端自动回退 vanilla，默认关 |
 

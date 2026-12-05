@@ -44,6 +44,7 @@ public final class ClientTextCache {
     public static final int MAX_CACHE_SIZE = 8192;
     /** Longest text (in glyphs) allowed in one cache entry. */
     public static final int MAX_GLYPHS_PER_ENTRY = 1024;
+    public static final int MAX_GLYPH_BUDGET = 1_000_000;
 
     private record Glyph(int position, int codepoint, Style style) {
     }
@@ -75,19 +76,11 @@ public final class ClientTextCache {
     }
 
     private static final Map<TextKey, Font.PreparedText> TEXT_CACHE =
-            new LinkedHashMap<>(256, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<TextKey, Font.PreparedText> eldest) {
-                    return size() > textLimit();
-                }
-            };
+            new LinkedHashMap<>(256, 0.75f, true);
     private static final Map<OutlineKey, Font.PreparedText> OUTLINE_CACHE =
-            new LinkedHashMap<>(64, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<OutlineKey, Font.PreparedText> eldest) {
-                    return size() > outlineLimit();
-                }
-            };
+            new LinkedHashMap<>(64, 0.75f, true);
+    private static int cachedTextGlyphs;
+    private static int cachedOutlineGlyphs;
 
     private ClientTextCache() {
     }
@@ -99,7 +92,8 @@ public final class ClientTextCache {
         if (!enabled()) {
             return font.prepareText(text, x, y, color, dropShadow, includeEmpty, backgroundColor);
         }
-        trimToLimit(TEXT_CACHE, textLimit());
+        trimCache(TEXT_CACHE, textGlyphs -> cachedTextGlyphs = textGlyphs,
+                () -> cachedTextGlyphs, textLimit(), glyphBudget());
 
         // Capture (and reject obfuscated/oversized text) before touching the
         // cache. A sequence that became obfuscated cannot hit a previously
@@ -117,6 +111,9 @@ public final class ClientTextCache {
         Font.PreparedText prepared = font.prepareText(snapshot, x, y, color, dropShadow,
                 includeEmpty, backgroundColor);
         TEXT_CACHE.put(key, prepared);
+        cachedTextGlyphs += snapshot.glyphs().size();
+        trimCache(TEXT_CACHE, textGlyphs -> cachedTextGlyphs = textGlyphs,
+                () -> cachedTextGlyphs, textLimit(), glyphBudget());
         return prepared;
     }
 
@@ -125,7 +122,8 @@ public final class ClientTextCache {
         if (!enabled()) {
             return font.prepare8xTextOutline(text, x, y, outlineColor);
         }
-        trimToLimit(OUTLINE_CACHE, outlineLimit());
+        trimCache(OUTLINE_CACHE, textGlyphs -> cachedOutlineGlyphs = textGlyphs,
+                () -> cachedOutlineGlyphs, outlineLimit(), outlineGlyphBudget());
 
         TextSnapshot snapshot = capture(text);
         if (snapshot == null || snapshot.obfuscated()) {
@@ -138,12 +136,17 @@ public final class ClientTextCache {
         }
         Font.PreparedText prepared = font.prepare8xTextOutline(snapshot, x, y, outlineColor);
         OUTLINE_CACHE.put(key, prepared);
+        cachedOutlineGlyphs += snapshot.glyphs().size();
+        trimCache(OUTLINE_CACHE, textGlyphs -> cachedOutlineGlyphs = textGlyphs,
+                () -> cachedOutlineGlyphs, outlineLimit(), outlineGlyphBudget());
         return prepared;
     }
 
     public static void clear() {
         TEXT_CACHE.clear();
         OUTLINE_CACHE.clear();
+        cachedTextGlyphs = 0;
+        cachedOutlineGlyphs = 0;
     }
 
     private static boolean enabled() {
@@ -158,19 +161,38 @@ public final class ClientTextCache {
         return Math.max(MIN_CACHE_SIZE, textLimit() / 4);
     }
 
+    private static int glyphBudget() {
+        return clampBudget(BoostConfig.get().clientTextCacheGlyphBudget);
+    }
+
+    private static int outlineGlyphBudget() {
+        return Math.max(MIN_CACHE_SIZE, glyphBudget() / 4);
+    }
+
+    private static int clampBudget(int configured) {
+        return Math.max(1, Math.min(MAX_GLYPH_BUDGET, configured));
+    }
+
     private static int clampLimit(int configured) {
         return Math.max(MIN_CACHE_SIZE, Math.min(MAX_CACHE_SIZE, configured));
     }
 
-    private static <K, V> void trimToLimit(Map<K, V> cache, int limit) {
-        if (cache.size() <= limit) {
-            return;
-        }
-        Iterator<K> iterator = cache.keySet().iterator();
-        while (cache.size() > limit && iterator.hasNext()) {
-            iterator.next();
+    private static <K, V> void trimCache(Map<K, V> cache,
+                                          java.util.function.IntConsumer glyphSetter,
+                                          java.util.function.IntSupplier glyphGetter,
+                                          int entryLimit, int glyphLimit) {
+        int glyphs = glyphGetter.getAsInt();
+        Iterator<Map.Entry<K, V>> iterator = cache.entrySet().iterator();
+        while ((cache.size() > entryLimit || glyphs > glyphLimit) && iterator.hasNext()) {
+            Map.Entry<K, V> eldest = iterator.next();
+            if (eldest.getKey() instanceof TextKey key) {
+                glyphs -= key.text().glyphs().size();
+            } else if (eldest.getKey() instanceof OutlineKey key) {
+                glyphs -= key.text().glyphs().size();
+            }
             iterator.remove();
         }
+        glyphSetter.accept(glyphs);
     }
 
     private static final class SnapshotSink implements FormattedCharSink {

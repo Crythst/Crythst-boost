@@ -172,6 +172,8 @@ public final class BoostConfig {
     public boolean clientTextCache = true;
     /** Maximum number of prepared text entries (outline cache uses a quarter). */
     public int clientTextCacheSize = 2048;
+    /** Approximate total cached glyph budget across text entries. */
+    public int clientTextCacheGlyphBudget = 32768;
     /**
      * Experimental: skip entity name-tag submission beyond this distance, in
      * blocks. Players are never culled. 0 keeps vanilla name-tag rendering.
