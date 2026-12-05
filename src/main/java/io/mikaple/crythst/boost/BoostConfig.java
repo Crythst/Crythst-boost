@@ -186,7 +186,7 @@ public final class BoostConfig {
      * blocking per frame (the upload is submitted and both queues are waited
      * on) and is disabled on OpenGL and all other backends. Default false.
      */
-    public boolean clientTextGpuTransform = false;
+    public boolean clientTextGpuTransform = true;
     /**
      * Experimental Vulkan-only path: move the world model position transform
      * (entities and model-based block entities submitted through

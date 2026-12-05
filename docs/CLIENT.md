@@ -90,7 +90,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 
 ## GUI/HUD 文本 GPU 变换（实验，Vulkan-only）
 
-`clientTextGpuTransform` 默认为 `false`。开启后只处理 GUI/HUD 文本：
+`clientTextGpuTransform` 默认为 `true`。关闭后恢复 CPU pose；开启后只处理 GUI/HUD 文本：
 
 - 只拦截 `GuiRenderer` 中 `RenderPipelines.GUI_TEXT` 和 `GUI_TEXT_GRAYSCALE`；
 - 不处理世界文本 `TextFeatureRenderer`，世界文本仍然完全走 vanilla；
@@ -179,7 +179,7 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
   "clientTextCacheSize": 2048,
   "clientTextCacheGlyphBudget": 32768,
   "clientNameTagMaxDistance": 48,
-  "clientTextGpuTransform": false,
+  "clientTextGpuTransform": true,
   "clientModelGpuTransform": true
 }
 ```
