@@ -186,9 +186,11 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `clientExperienceOrbMaxDistance` | 经验球距离上限（默认 16） |
 | `clientProjectileMaxDistance` | 箭/投掷物等弹射物距离上限（默认 48） |
 | `clientEntityTickDistance` | 超过该距离不 tick 客户端实体动画/插值；`0` 保持 vanilla（默认 96） |
-| `clientTextCache` | 缓存重复文本的 `Font.prepareText` 布局/字形列表（默认开） |
-| `clientTextCacheSize` | 文本缓存最大条目数，超限按 LRU 淘汰（默认 2048） |
+| `clientTextCache` | 缓存重复文本的 `Font.prepareText` 布局/字形列表，覆盖世界文本和 HUD/聊天/界面文本（默认开） |
+| `clientTextCacheSize` | 文本缓存最大条目数，运行时钳制到 1..8192，超限按 LRU 淘汰（默认 2048；关闭缓存请用 `clientTextCache=false`） |
 | `clientNameTagMaxDistance` | 实验：跳过该距离外的实体 name tag 提交，单位方块；玩家永不剔除，`0` 保持 vanilla（默认 48） |
+
+文本缓存使用不可变内容快照（每个 glyph 的 codepoint、Style 和位置）作为 key，而不是 `FormattedCharSequence` 对象身份，因此可变组件内容变化后不会命中旧布局。单条文本最多缓存 1024 个 glyph，超长或 `obfuscated` 文本直接走 vanilla；字体 provider 变化（Force Unicode/日语选项）、资源包重载和断开连接时都会清空缓存。由于每次调用需要遍历一次文本生成/比较快照，长文本会多一次 O(glyphs) 成本；单条超长文本不缓存。
 
 ## 客户端渲染优化
 

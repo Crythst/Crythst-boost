@@ -6,6 +6,7 @@ import io.mikaple.crythst.boost.client.ClientTextCache;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.network.chat.Component;
@@ -51,6 +52,11 @@ public final class CrythstBoostClient implements ClientModInitializer {
                         ClientTextCache.clear();
                     }
                 });
+
+        // Text from the previous world/server can never be prepared against the
+        // next connection's font state; drop it when leaving a world.
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
+                ClientTextCache.clear());
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) ->
                 dispatcher.register(ClientCommands.literal("crythstboost_gputest")

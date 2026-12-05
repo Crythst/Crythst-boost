@@ -72,15 +72,19 @@ Vanilla 已经做实体视锥和 per-entity render distance 检查。这里再�
 
 Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`：遍历样式、查 glyph、创建 `TextRenderable`、计算 bounds。对于静态 HUD、聊天、告示牌、name tag 等重复文本，这部分非常浪费。
 
-`clientTextCache` 缓存相同的：
+`clientTextCache` 覆盖世界/feature 文本（`TextFeatureRenderer`）以及 HUD、聊天、界面文本（`GuiTextRenderState.ensurePrepared`）。缓存相同的：
 
 - `Font`；
-- `FormattedCharSequence` 对象；
+- 文本的不可变内容快照：每个 glyph 的 codepoint、`Style` 和位置，外加 `obfuscated` 状态；
 - 本地 x/y；
 - 颜色、阴影、背景色、`includeEmpty`；
 - 8 向描边颜色。
 
-缓存使用有界 LRU（`clientTextCacheSize`，默认 2048），资源包重载时清空。`obfuscated` 文本不会缓存，因为 vanilla 会故意随机化 glyph。
+不能用 `FormattedCharSequence` 对象身份作为 key：`Language.getVisualOrder` 返回的是围绕可变组件的 lambda，组件内容变化时 sequence 对象不会更换，旧 key 会命中过期布局。这里每次调用先遍历文本生成快照，再查缓存；缓存未命中时也用该快照执行 `prepareText`，保证缓存键与实际布局内容一致。
+
+缓存使用有界 LRU（`clientTextCacheSize`，默认 2048，运行时钳制到 1..8192）。`clientTextCache=false` 才是关闭缓存的开关。单条文本最多缓存 1024 个 glyph，超长条目直接拒绝缓存；`obfuscated` 文本也不会缓存，因为 vanilla 会故意随机化 glyph，而且这个检查发生在查询缓存之前。字体 provider 变化（Force Unicode/日语选项）、资源包重载和断开连接时都会清空缓存。
+
+代价：每次命中仍需要 O(glyphs) 生成并比较快照（不使用只靠 hash 的 key，避免碰撞返回错误文本）。这比完整的 glyph 查找/`TextRenderable` 创建/bounds 计算便宜，但超长文本不会进入缓存。
 
 注意：这是布局/glyph 列表缓存，不是把 glyph 顶点变换搬到 GPU。真正的 glyph GPU 批处理仍需要类似 Accelerated Rendering 的渲染管线改造。
 

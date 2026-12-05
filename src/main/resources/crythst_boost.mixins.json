@@ -18,6 +18,8 @@
     "client.ClientLevelEntityTickMixin",
     "client.EntityRenderDispatcherMixin",
     "client.EntityRendererMixin",
+    "client.FontSetMixin",
+    "client.GuiTextRenderStateMixin",
     "client.LevelBlockEntityTickMixin",
     "client.LevelExtractorMixin",
     "client.TextFeatureRendererMixin"
