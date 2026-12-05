@@ -187,6 +187,15 @@ public final class BoostConfig {
      * on) and is disabled on OpenGL and all other backends. Default false.
      */
     public boolean clientTextGpuTransform = false;
+    /**
+     * Experimental Vulkan-only path: move the world model position transform
+     * (entities and model-based block entities submitted through
+     * {@code ModelFeatureRenderer}) from the CPU into an in-place GPU compute
+     * pass over the staged world vertex buffer. Normals are not transformed
+     * yet. Requires the RenderPearl Vulkan backend, is blocking per frame, and
+     * is disabled on OpenGL and every other backend. Default false.
+     */
+    public boolean clientModelGpuTransform = false;
 
     public static BoostConfig get() {
         return instance;

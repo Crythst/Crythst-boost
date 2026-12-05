@@ -128,6 +128,25 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 
 建议只在开发环境、Vulkan 后端下短时间开启对比，不要作为默认配置。
 
+## 世界模型 GPU 变换（实验，Vulkan-only）
+
+`clientModelGpuTransform` 默认为 `false`。开启后处理通过
+`ModelFeatureRenderer` 提交的世界模型（大多数实体，以及使用 `Model` 的方块实体）：
+
+- 捕获 `Model.renderToBuffer`，用 identity 根 pose 写入根局部坐标，并记录原始
+  submit pose 矩阵；
+- 在 `FeatureRenderDispatcher.prepareFrameWithContext` 的
+  `stagedVertexBuffer.upload()` 之后、feature draw 之前，用 Vulkan compute
+  `model_transform.spv` 原地变换位置；
+- 支持 `DefaultVertexFormat.ENTITY`、`BLOCK` 以及其他 Position 为
+  `RGB32_FLOAT`、offset/stride 4 字节对齐的格式；不满足的 draw 回退 vanilla；
+- 只变换位置，**法线尚未变换**；旋转实体的光照可能不正确；
+- 带 sheeted decal pose 的 run 保留 vanilla 世界坐标，避免 decal UV 错误；
+- 不覆盖 `BlockModelFeatureRenderer`、自定义方块实体几何和世界文本。
+
+该路径与 GUI 文本路径一样是每帧阻塞的实验实现；资源创建、同步和失败回退细节见
+[docs/WORLD-MODEL-GPU-INTEGRATION.md](WORLD-MODEL-GPU-INTEGRATION.md)。
+
 ## Name tag 距离剔除
 
 `EntityRenderer.submitNameDisplay` 在每帧提交 name tag 前检查 `EntityRenderState.distanceToCameraSq`（vanilla 提取 render state 时已计算）：
@@ -160,7 +179,8 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
   "clientTextCacheSize": 2048,
   "clientTextCacheGlyphBudget": 32768,
   "clientNameTagMaxDistance": 48,
-  "clientTextGpuTransform": false
+  "clientTextGpuTransform": false,
+  "clientModelGpuTransform": false
 }
 ```
 
@@ -189,4 +209,5 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 - 不替换 renderer，不修改方块实体 NBT 或服务端逻辑；
 - 资源包/模组自定义 renderer 仍然使用自己的 `shouldRender` 和 view distance；只有已知静态 vanilla renderer 会进入状态缓存；
 - 客户端 mixin 位于 `crythst_boost.mixins.json` 的 `client` 段，专用服务器不会加载；
-- `clientTextGpuTransform` 只支持 RenderPearl Vulkan 后端，OpenGL 及其他后端自动保持 vanilla；它不改变世界文本 `TextFeatureRenderer`。
+- `clientTextGpuTransform` 只支持 RenderPearl Vulkan 后端，OpenGL 及其他后端自动保持 vanilla；它不改变世界文本 `TextFeatureRenderer`；
+- `clientModelGpuTransform` 同样只支持 RenderPearl Vulkan 后端，只覆盖 `ModelFeatureRenderer`，不改变 `BlockModelFeatureRenderer`、自定义方块实体几何或世界文本。

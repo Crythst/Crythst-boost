@@ -1,0 +1,283 @@
+package io.mikaple.crythst.boost.client;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.frontend.FrontendGpuDevice;
+import io.mikaple.crythst.boost.BoostConfig;
+import io.mikaple.crythst.boost.CrythstBoost;
+import io.mikaple.crythst.boost.mixin.client.FrontendGpuDeviceAccessor;
+import io.mikaple.crythst.boost.mixin.client.StagedVertexBufferDrawAccessor;
+import net.minecraft.client.model.Model;
+import net.minecraft.client.renderer.StagedVertexBuffer;
+import org.joml.Matrix4f;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Experimental GPU transform for world models submitted through
+ * {@code ModelFeatureRenderer}.
+ *
+ * <p>Minecraft builds entity and model-based block-entity geometry on the CPU
+ * with the submit pose already applied. While capturing, the model is replayed
+ * with an identity root pose, producing root-local vertices; the original pose
+ * matrix is recorded and applied in place by a Vulkan compute pass after
+ * {@code StagedVertexBuffer.upload()}.</p>
+ *
+ * <p>This is deliberately narrow:</p>
+ * <ul>
+ *   <li>only {@code ModelFeatureRenderer} submissions; {@code
+ *       BlockModelFeatureRenderer} and custom block-entity geometry are not
+ *       covered;</li>
+ *   <li>only position transforms. Normals are still built with the root-local
+ *       pose, so rotation-dependent lighting is not correct yet;</li>
+ *   <li>submissions with a sheeted decal pose are left in world space because
+ *       their UVs are computed from world positions;</li>
+ *   <li>only the Vulkan RenderPearl backend, every other backend keeps the
+ *       vanilla CPU path;</li>
+ *   <li>off unless {@code clientModelGpuTransform} is enabled;</li>
+ *   <li>the per-frame path is blocking, exactly like the GUI text pilot.</li>
+ * </ul>
+ */
+public final class ClientModelGpuTransform {
+    private static final String SHADER_RESOURCE =
+            "/assets/crythst_boost/shaders/model_transform.spv";
+
+    private static final Map<StagedVertexBuffer.Draw, Integer> DRAW_VERTEX_COUNTS =
+            new IdentityHashMap<>();
+    private static final List<ClientGpuRangeTransform.Run> RUNS = new ArrayList<>();
+
+    private static StagedVertexBuffer.Draw currentDraw;
+    private static boolean frameActive;
+    private static boolean capturing;
+    private static boolean skipCurrent;
+    private static GpuDevice checkedDevice;
+    private static boolean backendSupported;
+    private static boolean runtimeFailed;
+
+    private ClientModelGpuTransform() {
+    }
+
+    /** Clears any stale capture state at the beginning of a frame prepare. */
+    public static void beginFrame() {
+        clearFrame();
+        frameActive = true;
+    }
+
+    /** Called before a model submission is prepared. */
+    public static void beginPrepare(boolean sheetedDecal) {
+        capturing = frameActive && supported();
+        skipCurrent = sheetedDecal;
+        currentDraw = null;
+    }
+
+    /** Called when the group has chosen/created the draw for this submission. */
+    public static void setCurrentDraw(StagedVertexBuffer.Draw draw) {
+        if (capturing) {
+            currentDraw = draw;
+        }
+    }
+
+    /** Called after a model submission has been prepared. */
+    public static void endPrepare() {
+        capturing = false;
+        skipCurrent = false;
+        currentDraw = null;
+    }
+
+    /**
+     * Redirect target for {@code Model.renderToBuffer}. Only a supported
+     * backend with a valid staged draw is replayed with an identity pose and a
+     * counting consumer; everything else keeps the vanilla call untouched.
+     */
+    public static void capture(Model<?> model, PoseStack poseStack, VertexConsumer buffer,
+                               int lightCoords, int overlayCoords, int color) {
+        StagedVertexBuffer.Draw draw = currentDraw;
+        if (!capturing || draw == null) {
+            model.renderToBuffer(poseStack, buffer, lightCoords, overlayCoords, color);
+            return;
+        }
+
+        ClientGpuRangeTransform.Layout layout;
+        try {
+            layout = ClientGpuRangeTransform.layout(
+                    ((StagedVertexBufferDrawAccessor) (Object) draw).crythstboost$format());
+        } catch (Throwable t) {
+            layout = null;
+        }
+        if (layout == null) {
+            model.renderToBuffer(poseStack, buffer, lightCoords, overlayCoords, color);
+            return;
+        }
+
+        int startVertex = DRAW_VERTEX_COUNTS.getOrDefault(draw, 0);
+        CountingConsumer counting = new CountingConsumer(buffer);
+
+        if (skipCurrent) {
+            // Decal UVs are computed from the vertex world position. Keep the
+            // vanilla pose for that run but still count its vertices so later
+            // runs in the same draw get the right start offset.
+            model.renderToBuffer(poseStack, counting, lightCoords, overlayCoords, color);
+            if (counting.count > 0) {
+                DRAW_VERTEX_COUNTS.put(draw, startVertex + counting.count);
+            }
+            return;
+        }
+
+        Matrix4f transform = new Matrix4f(poseStack.last().pose());
+        PoseStack.Pose originalPose = poseStack.last().copy();
+        poseStack.last().setIdentity();
+        try {
+            model.renderToBuffer(poseStack, counting, lightCoords, overlayCoords, color);
+        } finally {
+            poseStack.last().set(originalPose);
+        }
+
+        if (counting.count == 0) {
+            return;
+        }
+        DRAW_VERTEX_COUNTS.put(draw, startVertex + counting.count);
+        RUNS.add(new ClientGpuRangeTransform.Run(draw, startVertex, counting.count,
+                transform));
+    }
+
+    /**
+     * Applies all recorded runs to the current staged world vertex buffer. Must
+     * be called after {@code StagedVertexBuffer.upload()} and before feature
+     * draws are executed.
+     */
+    public static void apply(StagedVertexBuffer stagedVertexBuffer) {
+        if (RUNS.isEmpty()) {
+            clearFrame();
+            return;
+        }
+        if (!supported()) {
+            clearFrame();
+            return;
+        }
+
+        try {
+            ClientGpuRangeTransform.apply(stagedVertexBuffer, RUNS, SHADER_RESOURCE);
+        } catch (Throwable t) {
+            logFailure("GPU model transform failed; disabling it for this device", t);
+            runtimeFailed = true;
+        } finally {
+            clearFrame();
+        }
+    }
+
+    private static boolean supported() {
+        if (!BoostConfig.get().clientModelGpuTransform || runtimeFailed) {
+            return false;
+        }
+        GpuDevice device;
+        try {
+            device = RenderSystem.tryGetDevice();
+        } catch (Throwable t) {
+            return false;
+        }
+        if (device == null) {
+            return false;
+        }
+        if (device == checkedDevice) {
+            return backendSupported;
+        }
+        boolean supported = false;
+        try {
+            if (device instanceof FrontendGpuDevice) {
+                GpuDeviceBackend backend =
+                        ((FrontendGpuDeviceAccessor) device).crythstboost$backend();
+                supported = backend instanceof VulkanDevice;
+            }
+        } catch (Throwable t) {
+            supported = false;
+        }
+        checkedDevice = device;
+        backendSupported = supported;
+        return supported;
+    }
+
+    private static void clearFrame() {
+        currentDraw = null;
+        frameActive = false;
+        DRAW_VERTEX_COUNTS.clear();
+        RUNS.clear();
+    }
+
+    private static void logFailure(String message, Throwable t) {
+        CrythstBoost.LOGGER.error(message, t);
+    }
+
+    /**
+     * Counts vertices while forwarding every call to the real buffer builder.
+     */
+    private static final class CountingConsumer implements VertexConsumer {
+        private final VertexConsumer delegate;
+        private int count;
+
+        private CountingConsumer(VertexConsumer delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public VertexConsumer addVertex(float x, float y, float z) {
+            count++;
+            delegate.addVertex(x, y, z);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setColor(int r, int g, int b, int a) {
+            delegate.setColor(r, g, b, a);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setColor(int color) {
+            delegate.setColor(color);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv(float u, float v) {
+            delegate.setUv(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv1(int u, int v) {
+            delegate.setUv1(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv2(int u, int v) {
+            delegate.setUv2(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv3(float u, float v) {
+            delegate.setUv3(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setNormal(float x, float y, float z) {
+            delegate.setNormal(x, y, z);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setLineWidth(float width) {
+            delegate.setLineWidth(width);
+            return this;
+        }
+    }
+}
