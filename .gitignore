@@ -15,3 +15,6 @@ native/prebuilt/
 
 # OS
 .DS_Store
+
+# Runtime logs
+logs/
