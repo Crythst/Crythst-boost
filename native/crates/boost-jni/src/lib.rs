@@ -213,6 +213,66 @@ pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_s
 }
 
 #[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_setStatePowers(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    powers: JByteArray,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+        let Some(engine) = engine_mut(handle) else {
+            return JNI_ERR;
+        };
+        let length = env.get_array_length(&powers).unwrap_or(0);
+        if length <= 0 {
+            return JNI_ERR;
+        }
+        let mut bytes = vec![0i8; length as usize];
+        if env.get_byte_array_region(&powers, 0, &mut bytes).is_err() {
+            return JNI_ERR;
+        }
+        engine.set_state_powers(bytes.into_iter().map(|value| value as u8).collect());
+        JNI_OK
+    }));
+    result.unwrap_or(JNI_ERR)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_wireTargetFull(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    packed_pos: jlong,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+        match engine_mut(handle) {
+            Some(engine) => engine.wire_target_full(packed_pos) as jint,
+            None => JNI_ERR,
+        }
+    }));
+    result.unwrap_or(JNI_ERR)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_wireTargetPower(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    packed_pos: jlong,
+    block_signal: jint,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+        match engine_mut(handle) {
+            Some(engine) => engine
+                .wire_target_power(packed_pos, block_signal.clamp(0, 15) as u8)
+                as jint,
+            None => JNI_ERR,
+        }
+    }));
+    result.unwrap_or(JNI_ERR)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_io_mikaple_crythst_boost_nativebridge_NativeBridge_setSectionStates(
     env: JNIEnv,
     _class: JClass,

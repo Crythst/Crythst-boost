@@ -28,6 +28,12 @@ public final class NativeBridge {
 
     public static native int setStateFlags(long handle, byte[] flags);
 
+    public static native int setStatePowers(long handle, byte[] powers);
+
+    public static native int wireTargetPower(long handle, long packedPos, int blockSignal);
+
+    public static native int wireTargetFull(long handle, long packedPos);
+
     public static native void removeSection(long handle, int sectionX, int sectionY, int sectionZ);
 
     public static native void clearSections(long handle);

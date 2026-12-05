@@ -60,6 +60,11 @@ public final class BoostConfig {
      */
     public boolean nativeWireSourceOrder = false;
     /**
+     * Use the native section state mirror for the redstone-wire incoming-signal
+     * calculation. Falls back to Java when any state/conductor is unknown.
+     */
+    public boolean nativeWireTarget = false;
+    /**
      * Skip duplicate redstone-wire target recomputations when no block write
      * happened since the previous computation. Identical state write/order/
      * notification behaviour; only provable no-op recomputations are skipped.

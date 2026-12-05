@@ -31,6 +31,10 @@ struct SectionData {
 pub const FLAG_AIR: u8 = 1;
 pub const FLAG_NEIGHBOR_NOOP: u8 = 2;
 pub const FLAG_SHAPE_NOOP: u8 = 4;
+pub const FLAG_REDSTONE_WIRE: u8 = 8;
+pub const FLAG_CONDUCTOR_KNOWN: u8 = 16;
+pub const FLAG_CONDUCTOR: u8 = 32;
+pub const FLAG_SIGNAL_SOURCE: u8 = 64;
 
 impl SectionKey {
     #[inline]
@@ -289,6 +293,8 @@ pub struct Engine {
     sections: HashMap<SectionKey, SectionData>,
     /// Indexed by global block-state id. Zero means "unknown, execute".
     state_flags: Vec<u8>,
+    /// `RedstoneWireBlock.POWER` for wire states, zero otherwise.
+    state_powers: Vec<u8>,
     stats: Stats,
 }
 
@@ -310,6 +316,7 @@ impl Engine {
             added: Vec::with_capacity(64),
             sections: HashMap::new(),
             state_flags: Vec::new(),
+            state_powers: Vec::new(),
             stats: Stats::default(),
         }
     }
@@ -334,6 +341,10 @@ impl Engine {
 
     pub fn set_state_flags(&mut self, flags: Vec<u8>) {
         self.state_flags = flags;
+    }
+
+    pub fn set_state_powers(&mut self, powers: Vec<u8>) {
+        self.state_powers = powers;
     }
 
     pub fn set_max_chained(&mut self, max_chained: i32) {
@@ -450,6 +461,98 @@ impl Engine {
     #[inline]
     fn noop_shape(&self, state_id: u32) -> bool {
         self.skip_noop && (self.flags(state_id) & (FLAG_AIR | FLAG_SHAPE_NOOP)) != 0
+    }
+
+    #[inline]
+    fn wire_power(&self, state_id: u32) -> u8 {
+        if self.flags(state_id) & FLAG_REDSTONE_WIRE != 0 {
+            self.state_powers
+                .get(state_id as usize)
+                .copied()
+                .unwrap_or(0)
+        } else {
+            0
+        }
+    }
+
+    #[inline]
+    fn conductor(&self, state_id: u32) -> Option<bool> {
+        let flags = self.flags(state_id);
+        if flags & FLAG_CONDUCTOR_KNOWN != 0 {
+            Some(flags & FLAG_CONDUCTOR != 0)
+        } else {
+            None
+        }
+    }
+
+    /// Full native target calculation when no adjacent block can emit a signal.
+    /// `RedstoneWireBlock.getBlockSignal` temporarily disables wire signalling,
+    /// so wire neighbours are not signal sources here. Any real signal-source
+    /// neighbour makes this return -1 and Java falls back.
+    pub fn wire_target_full(&self, pos: i64) -> i32 {
+        for direction in [
+            Direction::West,
+            Direction::East,
+            Direction::Down,
+            Direction::Up,
+            Direction::North,
+            Direction::South,
+        ] {
+            let Some(state_id) = self.state_at(relative(pos, direction)) else {
+                return -1;
+            };
+            let flags = self.flags(state_id);
+            if flags & FLAG_REDSTONE_WIRE == 0 && flags & FLAG_SIGNAL_SOURCE != 0 {
+                return -1;
+            }
+        }
+        self.wire_target_power(pos, 0)
+    }
+
+    /// Native equivalent of `RedstoneWireEvaluator.getIncomingWireSignal`.
+    /// Returns `-1` when any required section/state/conductor flag is unknown,
+    /// so Java can fall back to the authoritative lookup.
+    pub fn wire_target_power(&self, pos: i64, block_signal: u8) -> i32 {
+        if block_signal == 15 {
+            return 15;
+        }
+        let Some(above_state) = self.state_at(relative(pos, Direction::Up)) else {
+            return -1;
+        };
+        let Some(above_conductor) = self.conductor(above_state) else {
+            return -1;
+        };
+
+        let mut incoming = 0u8;
+        for direction in [
+            Direction::West,
+            Direction::East,
+            Direction::North,
+            Direction::South,
+        ] {
+            let neighbor_pos = relative(pos, direction);
+            let Some(neighbor_state) = self.state_at(neighbor_pos) else {
+                return -1;
+            };
+            if self.flags(neighbor_state) & FLAG_REDSTONE_WIRE != 0 {
+                incoming = incoming.max(self.wire_power(neighbor_state));
+            }
+            let Some(neighbor_conductor) = self.conductor(neighbor_state) else {
+                return -1;
+            };
+            if neighbor_conductor && !above_conductor {
+                let Some(state) = self.state_at(relative(neighbor_pos, Direction::Up)) else {
+                    return -1;
+                };
+                incoming = incoming.max(self.wire_power(state));
+            } else if !neighbor_conductor {
+                let Some(state) = self.state_at(relative(neighbor_pos, Direction::Down)) else {
+                    return -1;
+                };
+                incoming = incoming.max(self.wire_power(state));
+            }
+        }
+        block_signal.max(incoming.saturating_sub(1)) as i32
     }
 
     // ------------------------------------------------------------------

@@ -58,12 +58,16 @@ public final class NativeEngine {
         this.input = allocate(INITIAL_RECORDS);
         this.output = ByteBuffer.allocateDirect(UpdateRecord.BYTES).order(ByteOrder.nativeOrder());
         this.statsBuffer = ByteBuffer.allocateDirect(NativeStats.BYTES).order(ByteOrder.nativeOrder());
-        this.sections = new SectionMirror(level, handle, skipNoop);
-        if (skipNoop) {
+        boolean mirrorStates = skipNoop || config.nativeWireTarget;
+        this.sections = new SectionMirror(level, handle, mirrorStates);
+        if (skipNoop || config.nativeWireTarget) {
             int result = NativeBridge.setStateFlags(handle, BlockStateFlags.build());
+            if (result == 0) {
+                result = NativeBridge.setStatePowers(handle, BlockStateFlags.buildPowers());
+            }
             if (result != 0) {
-                CrythstBoost.LOGGER.warn("Could not install block-state no-op flags; "
-                        + "all neighbour/shape updates will execute");
+                CrythstBoost.LOGGER.warn("Could not install block-state flags/powers; "
+                        + "native wire target/no-op fast paths will fall back");
             }
         }
     }
@@ -90,6 +94,22 @@ public final class NativeEngine {
 
     public void setDebugListener(Consumer<BlockPos> listener) {
         this.debugListener = listener;
+    }
+
+    /** Native incoming-wire-signal target, or -1 when a fallback is required. */
+    public int wireTargetPower(BlockPos pos, int blockSignal) {
+        if (failed || destroyed || handle == 0) {
+            return -1;
+        }
+        return NativeBridge.wireTargetPower(handle, pos.asLong(), blockSignal);
+    }
+
+    /** Full native target (assumes block signal 0), or -1 on fallback. */
+    public int wireTargetFull(BlockPos pos) {
+        if (failed || destroyed || handle == 0) {
+            return -1;
+        }
+        return NativeBridge.wireTargetFull(handle, pos.asLong());
     }
 
     public void setBlockChanged(BlockPos pos, BlockState state) {

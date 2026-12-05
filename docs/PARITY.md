@@ -140,7 +140,17 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 - 实测 31×31 红石线 200 tick：开启 48.36 ms/toggle，关闭 47.2 ms/toggle；27 个 section 版本查询 + 命中率低，反而略慢；
 - 默认关闭。下一步应改成更精确/更低开销的依赖版本（位置级或 callback 级），而不是继续加 section 查询。
 
-## 10. 实验：native 导线网络求解
+## 10. 实验：native 导线 target（状态镜像）
+
+`nativeWireTarget=true` 时，Rust 用 section state 镜像 + state flags + wire power 表计算：
+
+- 邻接方块都不是信号源时，`wire_target_full` 直接返回完整 target（block signal 视为 0）；
+- 否则 Java 取 `getBlockSignal`，Rust 只算 `getIncomingWireSignal`；
+- 未知 section、未知 conductor flag、信号源、实验性红石都回退 Java。
+
+语义上 target 计算与原版一致；但实测 31×31 红石线 200 tick：native target 47.89 ms/toggle，baseline 47.2 ms/toggle，仍无收益。原因是 target 计算本身占比较小，主要成本仍是 42 次 NC 回调和逐导线传播；JNI 调用也可能抵消节省。默认关闭。
+
+## 11. 实验：native 导线网络求解
 
 `nativeWireNetwork=true` 时，`NativeWireNetworkEvaluator`：
 
@@ -153,7 +163,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 **限制**：批量应用改变了 vanilla 逐导线交错更新的 micro-timing；因此默认关闭，不能宣称与 vanilla 逐回调一致。默认 evaluator 仍是原版；要默认开启必须先做逐回调序列对拍。
 
-## 11. 可选计划刻 next-index
+## 12. 可选计划刻 next-index
 
 `nativeScheduledTicks` 只替换 `LevelTicks.sortContainersToTick` 的候选集合扫描，不替换：
 
@@ -173,7 +183,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 默认关闭；在计划刻对拍套件完成前不要默认开启。
 
-## 12. 端到端自测
+## 13. 端到端自测
 
 `/crythstboost selftest`：
 
@@ -187,7 +197,7 @@ flags 表按全局 state id 索引，由 Java 反射构建；Rust 只做查表�
 
 这不是完整的 tick-by-tick trace，但能在真实服务端上捕获绝大多数集成回归。
 
-## 13. 已知非玩法差异
+## 14. 已知非玩法差异
 
 1. 上述 debug listener 的全空气 Multi 极端情况；
 2. 达到链式上限时没有打印同样的 error 日志；

@@ -127,6 +127,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "nativeWireSourceOrder": false,
   "nativeWireNetwork": false,
   "cacheWireUpdates": false,
+  "nativeWireTarget": false,
   "maxChainedUpdatesOverride": -1,
   "logEngineErrors": true,
   "debugStats": false,
@@ -144,6 +145,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `nativeWireSourceOrder` | 用 Rust 精确复刻红石粉 7 个二阶更新源的 JDK HashSet 顺序；默认关（实测 JNI/数组开销略大于 Java HashSet） |
 | `nativeWireNetwork` | 实验：Rust 求解有界导线网络并批量应用功率；最终状态随机对拍通过，但不保证逐回调 micro-timing，默认关 |
 | `cacheWireUpdates` | 实验：同一导线在无方块写入时跳过重复功率计算；实测 31×31 红石线几乎无收益，默认关 |
+| `nativeWireTarget` | 实验：用 native section 状态镜像计算 redstone wire target；未知 section/信号源回退 Java，实测当前压力场景无收益，默认关 |
 | `maxChainedUpdatesOverride` | `-1` 使用 Minecraft 传入的链式上限；不建议改 |
 | `logEngineErrors` | native 失败时是否打印堆栈 |
 | `debugStats` | `/crythstboost status` 显示更多计数 |

@@ -3,36 +3,38 @@ package io.mikaple.crythst.boost.nativebridge;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.redstone.Orientation;
+import net.minecraft.world.phys.shapes.CollisionContext;
 
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Per-block-state flags used by Rust to skip updates whose vanilla method is a
- * provable no-op.
+ * Per-block-state flags used by Rust for no-op skipping and native redstone
+ * wire target calculation.
  *
- * <p>The flags are derived from the actual class hierarchy: a block is
- * "neighbour no-op" only when neither it nor any intermediate superclass
- * declares {@code neighborChanged}; the same applies to {@code updateShape}.
- * Blocks that override either method always execute. Air is always a no-op for
- * both.</p>
- *
- * <p>This detects Java overrides, not bytecode injected into
- * {@code BlockBehaviour} by another mod's mixin. Servers with such global
- * mixins should set {@code skipNoopBlockUpdates=false}.</p>
+ * <p>Conductor status is only marked "known" when the block uses the default
+ * shape/support/conductor methods; blocks with custom position-dependent
+ * shapes stay unknown so Rust returns -1 and Java falls back.</p>
  */
 public final class BlockStateFlags {
     public static final byte AIR = 1;
     public static final byte NEIGHBOR_NOOP = 2;
     public static final byte SHAPE_NOOP = 4;
+    public static final byte REDSTONE_WIRE = 8;
+    public static final byte CONDUCTOR_KNOWN = 16;
+    public static final byte CONDUCTOR = 32;
+    public static final byte SIGNAL_SOURCE = 64;
 
     private static final Class<?>[] NEIGHBOR_PARAMS = {
             BlockState.class, Level.class, BlockPos.class, Block.class,
@@ -42,6 +44,18 @@ public final class BlockStateFlags {
             BlockState.class, LevelReader.class, ScheduledTickAccess.class,
             BlockPos.class, Direction.class, BlockPos.class, BlockState.class,
             RandomSource.class
+    };
+    private static final Class<?>[] CONDUCTOR_PARAMS = {
+            BlockState.class, BlockGetter.class, BlockPos.class
+    };
+    private static final Class<?>[] GET_SHAPE_PARAMS = {
+            BlockState.class, BlockGetter.class, BlockPos.class, CollisionContext.class
+    };
+    private static final Class<?>[] SIGNAL_PARAMS = {
+            BlockState.class, BlockGetter.class, BlockPos.class, Direction.class
+    };
+    private static final Class<?>[] OWN_SIGNAL_PARAMS = {
+            BlockState.class, BlockGetter.class, BlockPos.class
     };
 
     private BlockStateFlags() {
@@ -53,14 +67,36 @@ public final class BlockStateFlags {
         Map<Class<?>, Byte> classFlags = new HashMap<>();
         for (int stateId = 0; stateId < size; stateId++) {
             BlockState state = Block.stateById(stateId);
-            Block block = state.getBlock();
-            int value = classFlags.computeIfAbsent(block.getClass(), BlockStateFlags::classFlags);
+            int value = classFlags.computeIfAbsent(state.getBlock().getClass(),
+                    BlockStateFlags::classFlags);
             if (state.isAir()) {
-                value |= AIR;
+                value |= AIR | CONDUCTOR_KNOWN;
+                value &= ~CONDUCTOR;
+            } else if ((value & CONDUCTOR_KNOWN) != 0) {
+                value |= CONDUCTOR;
+            }
+            if (state.is(Blocks.REDSTONE_WIRE)) {
+                value |= REDSTONE_WIRE | CONDUCTOR_KNOWN;
+                value &= ~CONDUCTOR;
+            }
+            if (state.isSignalSource()) {
+                value |= SIGNAL_SOURCE;
             }
             flags[stateId] = (byte) value;
         }
         return flags;
+    }
+
+    public static byte[] buildPowers() {
+        int size = Block.BLOCK_STATE_REGISTRY.size();
+        byte[] powers = new byte[size];
+        for (int stateId = 0; stateId < size; stateId++) {
+            BlockState state = Block.stateById(stateId);
+            if (state.is(Blocks.REDSTONE_WIRE)) {
+                powers[stateId] = (byte) (int) state.getValue(RedstoneWireBlock.POWER);
+            }
+        }
+        return powers;
     }
 
     private static byte classFlags(Class<?> type) {
@@ -70,6 +106,16 @@ public final class BlockStateFlags {
         }
         if (!overrides(type, "updateShape", SHAPE_PARAMS)) {
             flags |= SHAPE_NOOP;
+        }
+        if (!overrides(type, "isRedstoneConductor", CONDUCTOR_PARAMS)
+                && !overrides(type, "getBlockSupportShape", CONDUCTOR_PARAMS)
+                && !overrides(type, "getShape", GET_SHAPE_PARAMS)) {
+            flags |= CONDUCTOR_KNOWN;
+        }
+        if (overrides(type, "getSignal", SIGNAL_PARAMS)
+                || overrides(type, "getDirectSignal", SIGNAL_PARAMS)
+                || overrides(type, "ownSignal", OWN_SIGNAL_PARAMS)) {
+            flags |= SIGNAL_SOURCE;
         }
         return (byte) flags;
     }
