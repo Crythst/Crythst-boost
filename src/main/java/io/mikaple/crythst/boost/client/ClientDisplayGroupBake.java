@@ -68,6 +68,7 @@ public final class ClientDisplayGroupBake {
     private static Object lastLevel;
     private static boolean loggedBake;
     private static boolean loggedReuse;
+    private static boolean loggedScan;
 
     private ClientDisplayGroupBake() {
     }
@@ -143,6 +144,18 @@ public final class ClientDisplayGroupBake {
         for (Map.Entry<Entity, DisplayEntityRenderState> entry : STATES.entrySet()) {
             Entity root = entry.getKey().getRootVehicle();
             groups.computeIfAbsent(root, ignored -> new ArrayList<>()).add(entry);
+        }
+
+        if (!loggedScan) {
+            if (groups.isEmpty()) {
+                loggedScan = true;
+                CrythstBoost.LOGGER.info(
+                        "Display group scan: no display states extracted (states={})",
+                        STATES.size());
+            } else {
+                loggedScan = true;
+                logScan(groups);
+            }
         }
 
         for (Map.Entry<Entity, List<Map.Entry<Entity, DisplayEntityRenderState>>> group
@@ -237,6 +250,85 @@ public final class ClientDisplayGroupBake {
                     MEMBERS.put(entry.getValue(), bake);
                 }
             }
+        }
+    }
+
+    private static void logScan(
+            IdentityHashMap<Entity, List<Map.Entry<Entity, DisplayEntityRenderState>>> groups) {
+        try {
+            StringBuilder out = new StringBuilder("Display group scan: states=")
+                    .append(STATES.size()).append(" groups=").append(groups.size());
+            int count = 0;
+            for (Map.Entry<Entity, List<Map.Entry<Entity, DisplayEntityRenderState>>> group
+                    : groups.entrySet()) {
+                if (count++ >= 3) {
+                    break;
+                }
+                Entity root = group.getKey();
+                DisplayEntityRenderState rootState = STATES.get(root);
+                out.append("\n  root=").append(root.getType())
+                        .append(" entries=").append(group.getValue().size());
+                if (rootState != null) {
+                    out.append(" billboard=")
+                            .append(rootState.renderState != null
+                                    ? rootState.renderState.billboardConstraints() : null)
+                            .append(" progress=").append(rootState.interpolationProgress)
+                            .append(" static=").append(isStatic(root, rootState));
+                }
+                int expected = 0;
+                for (Entity entity : root.getSelfAndPassengers().toList()) {
+                    if (entity instanceof Display.BlockDisplay) {
+                        expected++;
+                    }
+                }
+                int collected = 0;
+                for (Map.Entry<Entity, DisplayEntityRenderState> entry : group.getValue()) {
+                    if (entry.getKey() instanceof Display.BlockDisplay) {
+                        collected++;
+                    }
+                }
+                out.append(" blocks=").append(collected).append('/').append(expected);
+                int shown = 0;
+                for (Map.Entry<Entity, DisplayEntityRenderState> entry : group.getValue()) {
+                    if (shown++ >= 5) {
+                        break;
+                    }
+                    Entity member = entry.getKey();
+                    DisplayEntityRenderState state = entry.getValue();
+                    out.append("\n    member=").append(member.getType());
+                    if (member instanceof Display.BlockDisplay
+                            && state instanceof BlockDisplayEntityRenderState blockState) {
+                        out.append(" billboard=")
+                                .append(state.renderState != null
+                                        ? state.renderState.billboardConstraints() : null)
+                                .append(" progress=").append(state.interpolationProgress)
+                                .append(" static=").append(isStatic(member, state))
+                                .append(" dpos=")
+                                .append(rootState != null ? state.x - rootState.x : 0)
+                                .append(',')
+                                .append(rootState != null ? state.y - rootState.y : 0)
+                                .append(',')
+                                .append(rootState != null ? state.z - rootState.z : 0);
+                        if (blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot) {
+                            RenderType renderType = snapshot.crythstboost$renderType();
+                            out.append(" rt=").append(renderType)
+                                    .append(" blend=").append(renderType != null
+                                            && renderType.hasBlending())
+                                    .append(" fmt=").append(renderType != null
+                                            ? renderType.format() : null)
+                                    .append(" special=").append(
+                                            snapshot.crythstboost$specialRenderer() != null)
+                                    .append(" parts=").append(
+                                            snapshot.crythstboost$modelParts() != null
+                                                    ? snapshot.crythstboost$modelParts().size()
+                                                    : -1);
+                        }
+                    }
+                }
+            }
+            CrythstBoost.LOGGER.info(out.toString());
+        } catch (Throwable t) {
+            CrythstBoost.LOGGER.warn("Display group scan failed", t);
         }
     }
 

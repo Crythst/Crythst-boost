@@ -29,7 +29,7 @@ public final class CrythstBoostClient implements ClientModInitializer {
                         + "entityCulling={}, entityTickDistance={}, "
                         + "textCache={}, textCacheSize={}, textCacheGlyphBudget={}, "
                         + "nameTagMaxDistance={}, signMaxDistance={}, signMaxCount={}, "
-                        + "textGpuTransform={}, modelGpuTransform={}",
+                        + "textGpuTransform={}, modelGpuTransform={}, displayGroupBake={}",
                 config.clientBlockEntityCulling,
                 config.clientBlockEntityMaxDistance,
                 config.clientBlockEntityFrustumCulling,
@@ -46,7 +46,8 @@ public final class CrythstBoostClient implements ClientModInitializer {
                 config.clientSignMaxDistance,
                 config.clientSignMaxCount,
                 config.clientTextGpuTransform,
-                config.clientModelGpuTransform);
+                config.clientModelGpuTransform,
+                config.clientDisplayGroupBake);
 
         ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 new SimpleSynchronousResourceReloadListener() {
