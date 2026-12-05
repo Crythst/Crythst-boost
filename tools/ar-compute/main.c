@@ -128,7 +128,7 @@ static int create_context(EGLDisplay *display_out, EGLContext *context_out,
 
     const EGLint context_attributes[] = {
         EGL_CONTEXT_MAJOR_VERSION, 4,
-        EGL_CONTEXT_MINOR_VERSION, 6,
+        EGL_CONTEXT_MINOR_VERSION, 3,
         EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
         EGL_NONE
     };
@@ -189,7 +189,7 @@ int main(int argc, char **argv) {
     EGLContext context;
     EGLSurface surface;
     if (!create_context(&display, &context, &surface)) {
-        die("could not create headless EGL/OpenGL 4.6 context");
+        die("could not create headless EGL/OpenGL 4.3 context");
     }
     printf("GL: %s\n", (const char *) glGetString(GL_VERSION));
     printf("GPU: %s\n", (const char *) glGetString(GL_RENDERER));

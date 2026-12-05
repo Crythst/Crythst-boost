@@ -16,7 +16,7 @@
 
 `tools/ar-compute/`
 
-- `transform.comp`：OpenGL 4.6 compute shader；
+- `transform.comp`：OpenGL 4.3 compute shader；
 - `main.c`：创建 headless EGL 上下文、上传顶点/矩阵、dispatch、GPU 计时、CPU 参考和结果校验；
 - `run.sh`：编译并运行。
 
@@ -47,7 +47,7 @@ AR 的核心不是“实体距离剔除”，而是：
 /crythstboost_gputest
 ```
 
-它使用当前 Minecraft OpenGL 上下文运行 256 个模型空间顶点 × 8192 个实例 × 3 帧，与 CPU 参考结果比较并输出：
+它使用当前 Minecraft OpenGL 上下文运行 256 个模型空间顶点 × 2048 个实例 × 2 帧，与 CPU 参考结果比较并输出：
 
 - CPU ms/frame；
 - GPU ms/frame；
@@ -55,6 +55,13 @@ AR 的核心不是“实体距离剔除”，而是：
 - max error。
 
 这个命令只做变换和校验，不绘制实体，也不替换 Minecraft 的渲染提交路径。它是从离线实验走向客户端集成的第一步。
+
+注意：
+
+- 命令只在 OpenGL 后端运行；Vulkan 后端直接返回失败，不触碰 GL 状态。
+- 时间戳查询和回读会让渲染线程等待 GPU 完成，因此默认负载故意保持较小。
+- 最多允许 64 MiB 输出、16 MiB 输入、100 帧，并检查驱动的 compute work-group 上限。
+- 探针保存并恢复当前 program、通用 SSBO 绑定以及 0/1/2 号 SSBO base binding；所有原生内存和 GL 对象在 finally 中释放。
 
 ## 尚未完成
 

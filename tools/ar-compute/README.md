@@ -6,11 +6,11 @@ It reproduces the central idea of Accelerated Rendering:
 
 1. keep a small model-space vertex stream;
 2. upload one 4x4 matrix per entity/draw;
-3. use an OpenGL 4.6 compute shader to transform every vertex in parallel;
+3. use an OpenGL 4.3 compute shader to transform every vertex in parallel;
 4. upload/read back and verify against a CPU reference.
 
-The harness is deliberately headless: it creates an EGL OpenGL context, so it
-does **not** launch Minecraft or a client window.
+The harness is deliberately headless: it creates an EGL OpenGL 4.3 context, so
+it does **not** launch Minecraft or a client window.
 
 ## Run
 
@@ -41,7 +41,9 @@ AMD Radeon integrated graphics, Mesa 26.3.1, OpenGL 4.6.
 | 16,777,216 | 66.749 ms/frame | 5.187 ms/frame | 12.87x |
 
 `max_error: 0` in both runs. The CPU reference is a single-threaded C loop; the
-GPU time is `GL_TIME_ELAPSED` around the dispatch only.
+GPU time is `GL_TIME_ELAPSED` around the dispatch only. The headless harness
+still times with `GL_TIME_ELAPSED`; the in-game probe uses timestamp queries so
+it cannot clobber another active elapsed-time query.
 
 ## What this proves
 
@@ -61,6 +63,15 @@ The same shader is bundled in the client mod as:
 
 It runs a smaller transform/verify pass on Minecraft's own OpenGL context and
 prints CPU/GPU frame times. It does not draw or replace entity rendering yet.
+
+The command blocks the render thread while the GPU finishes and the output is
+read back, so the default workload is 256 vertices x 2048 instances x 2 frames
+(8 MiB of output). It is OpenGL-only: on Vulkan it returns a failed result
+without touching GL state. The probe only restores the raw GL state it saved
+(current program, generic SSBO binding, and SSBO base bindings 0-2). The debug
+command rejects more than 64 MiB of output, more than 16 MiB of input, more
+than 100 frames, or a dispatch that exceeds the driver's compute work-group
+limit.
 
 ## What this does not prove
 

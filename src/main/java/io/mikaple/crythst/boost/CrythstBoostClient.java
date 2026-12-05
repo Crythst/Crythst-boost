@@ -55,8 +55,10 @@ public final class CrythstBoostClient implements ClientModInitializer {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) ->
                 dispatcher.register(ClientCommands.literal("crythstboost_gputest")
                         .executes(context -> {
+                            // Deliberately small: timestamp queries and readback
+                            // block the render thread, so keep the debug hitch short.
                             ClientGpuTransformProbe.Result result =
-                                    ClientGpuTransformProbe.run(256, 8192, 3);
+                                    ClientGpuTransformProbe.run(256, 2048, 2);
                             if (result.passed()) {
                                 context.getSource().sendFeedback(Component.literal(
                                         "GPU transform PASS: " + result.message()));
