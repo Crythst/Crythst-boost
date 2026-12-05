@@ -319,6 +319,75 @@ public final class ClientDisplayGroupBake {
                     }
                 }
             }
+            int withMembers = 0;
+            int maxEntries = 0;
+            int totalEntries = 0;
+            int fixedRoots = 0;
+            int staticRoots = 0;
+            int bakeable = 0;
+            int eligibleMembers = 0;
+            for (Map.Entry<Entity, List<Map.Entry<Entity, DisplayEntityRenderState>>> group
+                    : groups.entrySet()) {
+                Entity root = group.getKey();
+                DisplayEntityRenderState rootState = STATES.get(root);
+                int size = group.getValue().size();
+                totalEntries += size;
+                maxEntries = Math.max(maxEntries, size);
+                if (size > 1) {
+                    withMembers++;
+                }
+                boolean fixed = rootState != null && isFixed(rootState);
+                boolean rootStatic = rootState != null && isStatic(root, rootState);
+                if (fixed) {
+                    fixedRoots++;
+                }
+                if (rootStatic) {
+                    staticRoots++;
+                }
+                boolean ok = fixed && rootStatic && size >= 2;
+                int groupEligible = 0;
+                for (Map.Entry<Entity, DisplayEntityRenderState> entry : group.getValue()) {
+                    Entity member = entry.getKey();
+                    if (!(member instanceof Display.BlockDisplay)) {
+                        continue;
+                    }
+                    DisplayEntityRenderState state = entry.getValue();
+                    if (!isFixed(state) || !isStatic(member, state)) {
+                        ok = false;
+                        continue;
+                    }
+                    if (rootState != null
+                            && (Math.abs(state.x - rootState.x) > 1.0E-4
+                            || Math.abs(state.y - rootState.y) > 1.0E-4
+                            || Math.abs(state.z - rootState.z) > 1.0E-4)) {
+                        ok = false;
+                        continue;
+                    }
+                    if (state instanceof BlockDisplayEntityRenderState blockState
+                            && blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot) {
+                        RenderType renderType = snapshot.crythstboost$renderType();
+                        if (renderType == null || renderType.hasBlending()
+                                || !renderType.format().equals(DefaultVertexFormat.ENTITY)
+                                || snapshot.crythstboost$specialRenderer() != null
+                                || snapshot.crythstboost$modelParts() == null
+                                || snapshot.crythstboost$modelParts().isEmpty()) {
+                            continue;
+                        }
+                        groupEligible++;
+                    }
+                }
+                eligibleMembers += groupEligible;
+                if (ok && groupEligible > 0) {
+                    bakeable++;
+                }
+            }
+            out.append("\n  summary: entries>1=").append(withMembers)
+                    .append(" maxEntries=").append(maxEntries)
+                    .append(" totalEntries=").append(totalEntries)
+                    .append(" fixedRoots=").append(fixedRoots)
+                    .append(" staticRoots=").append(staticRoots)
+                    .append(" bakeable=").append(bakeable)
+                    .append(" eligibleMembers=").append(eligibleMembers);
             CrythstBoost.LOGGER.info(out.toString());
         } catch (Throwable t) {
             CrythstBoost.LOGGER.warn("Display group scan failed", t);
