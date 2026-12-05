@@ -627,7 +627,11 @@ public final class ClientGpuRangeTransform {
         int vertexStart = 0;
         for (PreparedRun run : runs) {
             run.vertexStart = vertexStart;
+            // JOML's ByteBuffer getter writes at the current position but does
+            // not advance it, so move past the 16 matrix floats explicitly.
+            int matrixStart = data.position();
             run.transform.get(data);
+            data.position(matrixStart + 16 * Float.BYTES);
             data.putInt((int) run.firstFloat);
             data.putInt(run.vertexCount);
             data.putInt(run.strideFloats);
