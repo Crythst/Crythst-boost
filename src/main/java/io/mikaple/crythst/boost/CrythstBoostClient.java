@@ -1,6 +1,13 @@
 package io.mikaple.crythst.boost;
 
+import io.mikaple.crythst.boost.client.ClientBlockEntityStateCache;
+import io.mikaple.crythst.boost.client.ClientTextCache;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.ResourceManager;
 
 /** Client-only entrypoint for rendering-side optimisations. */
 public final class CrythstBoostClient implements ClientModInitializer {
@@ -11,7 +18,8 @@ public final class CrythstBoostClient implements ClientModInitializer {
                 "Crythst Boost client culling: blockEntities={}, maxDistance={}, "
                         + "frustum={}, stateCache={}, typeBatching={}, "
                         + "globalMaxDistance={}, beTickDistance={}, "
-                        + "entityCulling={}, entityTickDistance={}",
+                        + "entityCulling={}, entityTickDistance={}, "
+                        + "textCache={}, textCacheSize={}",
                 config.clientBlockEntityCulling,
                 config.clientBlockEntityMaxDistance,
                 config.clientBlockEntityFrustumCulling,
@@ -20,6 +28,23 @@ public final class CrythstBoostClient implements ClientModInitializer {
                 config.clientGlobalBlockEntityMaxDistance,
                 config.clientBlockEntityTickDistance,
                 config.clientEntityCulling,
-                config.clientEntityTickDistance);
+                config.clientEntityTickDistance,
+                config.clientTextCache,
+                config.clientTextCacheSize);
+
+        ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(
+                new SimpleSynchronousResourceReloadListener() {
+                    @Override
+                    public Identifier getFabricId() {
+                        return Identifier.fromNamespaceAndPath(CrythstBoost.MOD_ID,
+                                "client_render_caches");
+                    }
+
+                    @Override
+                    public void onResourceManagerReload(ResourceManager manager) {
+                        ClientBlockEntityStateCache.clear();
+                        ClientTextCache.clear();
+                    }
+                });
     }
 }

@@ -148,7 +148,9 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "clientItemEntityMaxDistance": 32,
   "clientExperienceOrbMaxDistance": 16,
   "clientProjectileMaxDistance": 48,
-  "clientEntityTickDistance": 96
+  "clientEntityTickDistance": 96,
+  "clientTextCache": true,
+  "clientTextCacheSize": 2048
 }
 ```
 
@@ -183,6 +185,8 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `clientExperienceOrbMaxDistance` | 经验球距离上限（默认 16） |
 | `clientProjectileMaxDistance` | 箭/投掷物等弹射物距离上限（默认 48） |
 | `clientEntityTickDistance` | 超过该距离不 tick 客户端实体动画/插值；`0` 保持 vanilla（默认 96） |
+| `clientTextCache` | 缓存重复文本的 `Font.prepareText` 布局/字形列表（默认开） |
+| `clientTextCacheSize` | 文本缓存最大条目数，超限按 LRU 淘汰（默认 2048） |
 
 ## 客户端渲染优化
 
@@ -192,7 +196,8 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 - 静态方块实体 render state 缓存（告示牌、旗帜、头颅、陶罐、书架等）；
 - 提交前按方块实体类型分组；
 - 掉落物/经验球/弹射物和可选全局实体距离剔除；
-- 远处方块实体与实体的客户端 tick 剔除。
+- 远处方块实体与实体的客户端 tick 剔除；
+- 重复文本的 `Font.prepareText` 布局/字形列表缓存。
 
 信标光束、末地传送门等全局渲染实体默认保持 vanilla；玩家、玩家载具和乘客不会被实体剔除。详见 [docs/CLIENT.md](docs/CLIENT.md)。
 

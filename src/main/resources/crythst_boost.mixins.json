@@ -18,7 +18,8 @@
     "client.ClientLevelEntityTickMixin",
     "client.EntityRenderDispatcherMixin",
     "client.LevelBlockEntityTickMixin",
-    "client.LevelExtractorMixin"
+    "client.LevelExtractorMixin",
+    "client.TextFeatureRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -168,6 +168,11 @@ public final class BoostConfig {
      */
     public int clientEntityTickDistance = 96;
 
+    /** Cache prepared text layout/glyph lists for repeated text submissions. */
+    public boolean clientTextCache = true;
+    /** Maximum number of prepared text entries (outline cache uses a quarter). */
+    public int clientTextCacheSize = 2048;
+
     public static BoostConfig get() {
         return instance;
     }

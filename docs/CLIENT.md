@@ -68,6 +68,22 @@ Vanilla 已经做实体视锥和 per-entity render distance 检查。这里再�
 
 `0` 表示保持 vanilla。远处实体本来就在渲染距离之外，但重新进入范围时动画仍可能有轻微跳变。
 
+## 文本缓存
+
+Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`：遍历样式、查 glyph、创建 `TextRenderable`、计算 bounds。对于静态 HUD、聊天、告示牌、name tag 等重复文本，这部分非常浪费。
+
+`clientTextCache` 缓存相同的：
+
+- `Font`；
+- `FormattedCharSequence` 对象；
+- 本地 x/y；
+- 颜色、阴影、背景色、`includeEmpty`；
+- 8 向描边颜色。
+
+缓存使用有界 LRU（`clientTextCacheSize`，默认 2048），资源包重载时清空。`obfuscated` 文本不会缓存，因为 vanilla 会故意随机化 glyph。
+
+注意：这是布局/glyph 列表缓存，不是把 glyph 顶点变换搬到 GPU。真正的 glyph GPU 批处理仍需要类似 Accelerated Rendering 的渲染管线改造。
+
 ## 配置示例
 
 ```json
@@ -85,7 +101,9 @@ Vanilla 已经做实体视锥和 per-entity render distance 检查。这里再�
   "clientItemEntityMaxDistance": 32,
   "clientExperienceOrbMaxDistance": 16,
   "clientProjectileMaxDistance": 48,
-  "clientEntityTickDistance": 96
+  "clientEntityTickDistance": 96,
+  "clientTextCache": true,
+  "clientTextCacheSize": 2048
 }
 ```
 
