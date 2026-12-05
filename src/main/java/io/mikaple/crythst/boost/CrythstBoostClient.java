@@ -1,5 +1,6 @@
 package io.mikaple.crythst.boost;
 
+import io.mikaple.crythst.boost.client.ClientAutoGpuTransform;
 import io.mikaple.crythst.boost.client.ClientBlockEntityStateCache;
 import io.mikaple.crythst.boost.client.ClientDisplayGroupBake;
 import io.mikaple.crythst.boost.client.ClientDisplayModelCache;
@@ -71,6 +72,7 @@ public final class CrythstBoostClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             ClientTextCache.clear();
             ClientDisplayGroupBake.clear();
+            ClientAutoGpuTransform.reset();
         });
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) ->

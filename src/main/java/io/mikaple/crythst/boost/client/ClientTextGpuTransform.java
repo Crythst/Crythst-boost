@@ -621,7 +621,8 @@ public final class ClientTextGpuTransform {
     }
 
     private static boolean supported() {
-        if (!BoostConfig.get().clientTextGpuTransform || runtimeFailed) {
+        if (!BoostConfig.get().clientTextGpuTransform || !ClientAutoGpuTransform.allowed()
+                || runtimeFailed) {
             return false;
         }
         GpuDevice device;

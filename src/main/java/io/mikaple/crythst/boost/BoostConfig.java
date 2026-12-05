@@ -206,20 +206,29 @@ public final class BoostConfig {
     /**
      * Experimental Vulkan-only path: move the GUI/HUD text glyph position
      * transform from the CPU into an in-place GPU compute pass over the staged
-     * GUI vertex buffer. Requires the RenderPearl Vulkan backend. It is
-     * blocking per frame (the upload is submitted and both queues are waited
-     * on) and is disabled on OpenGL and all other backends. Default false.
+     * GUI vertex buffer. Requires the RenderPearl Vulkan backend. Disabled on
+     * OpenGL and all other backends. Default true, but the automatic governor
+     * below can temporarily disable it when the GPU is the bottleneck.
      */
     public boolean clientTextGpuTransform = true;
     /**
      * Experimental Vulkan-only path: move the world model position transform
      * (entities and model-based block entities submitted through
      * {@code ModelFeatureRenderer}) from the CPU into an in-place GPU compute
-     * pass over the staged world vertex buffer. Normals are not transformed
-     * yet. Requires the RenderPearl Vulkan backend, is blocking per frame, and
-     * is disabled on OpenGL and every other backend. Default false.
+     * pass over the staged world vertex buffer. Requires the RenderPearl Vulkan
+     * backend and is disabled on OpenGL and every other backend. Default true,
+     * but the automatic governor below can temporarily disable it when the GPU
+     * is the bottleneck.
      */
     public boolean clientModelGpuTransform = true;
+    /**
+     * Automatically benchmark the GPU transform paths and disable them while
+     * the GPU is the frame-time limiter. The paths are a win when the CPU is
+     * saturated, but add a compute pass when the GPU already is; the governor
+     * periodically measures frame time with the paths on and off and keeps the
+     * faster choice. Set false to force the two toggles above to stay as-is.
+     */
+    public boolean clientAutoGpuTransform = true;
 
     public static BoostConfig get() {
         return instance;

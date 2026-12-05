@@ -1,6 +1,7 @@
 package io.mikaple.crythst.boost.mixin.client;
 
 import io.mikaple.crythst.boost.BoostConfig;
+import io.mikaple.crythst.boost.client.ClientAutoGpuTransform;
 import io.mikaple.crythst.boost.client.ClientDisplayGroupBake;
 import io.mikaple.crythst.boost.client.ClientSignVisibilityBudget;
 import net.minecraft.client.Camera;
@@ -50,6 +51,7 @@ public abstract class LevelExtractorMixin {
                                                  DeltaTracker deltaTracker,
                                                  LevelRenderState levelRenderState,
                                                  CallbackInfo ci) {
+        ClientAutoGpuTransform.beginFrame();
         ClientDisplayGroupBake.checkLevel(this.level);
         ClientDisplayGroupBake.clearFrame();
     }
