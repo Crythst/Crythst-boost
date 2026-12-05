@@ -278,7 +278,7 @@ public final class ClientDisplayGroupBake {
             }
             if (!loggedReuse) {
                 loggedReuse = true;
-                CrythstBoost.LOGGER.info(
+                CrythstBoost.LOGGER.debug(
                         "Reusing baked display group: {} members, {} render types",
                         group.memberList.size(), group.meshes.size());
             }
@@ -366,7 +366,7 @@ public final class ClientDisplayGroupBake {
                 }
                 if (!loggedBake) {
                     loggedBake = true;
-                    CrythstBoost.LOGGER.info(
+                    CrythstBoost.LOGGER.debug(
                             "Baked display group: {} members, {} render types",
                             bake.memberList.size(), bake.meshes.size());
                 }
@@ -388,12 +388,12 @@ public final class ClientDisplayGroupBake {
 
         if (!loggedReasonSummary && !groups.isEmpty()) {
             loggedReasonSummary = true;
-            CrythstBoost.LOGGER.info(
+            CrythstBoost.LOGGER.debug(
                     "Display bake rejections: groups={} reasons={}", groups.size(), reasons);
         }
         if (!loggedBakeSummary && bakedGroups > 0) {
             loggedBakeSummary = true;
-            CrythstBoost.LOGGER.info(
+            CrythstBoost.LOGGER.debug(
                     "Display bake summary: bakedGroups={} bakedEntities={} leftVanilla={}",
                     bakedGroups, bakedEntities, leftVanilla);
         }
@@ -636,7 +636,7 @@ public final class ClientDisplayGroupBake {
                     .append(" staticRoots=").append(staticRoots)
                     .append(" bakeable=").append(bakeable)
                     .append(" eligibleMembers=").append(eligibleMembers);
-            CrythstBoost.LOGGER.info(out.toString());
+            CrythstBoost.LOGGER.debug(out.toString());
         } catch (Throwable t) {
             CrythstBoost.LOGGER.warn("Display group scan failed", t);
         }
@@ -660,7 +660,7 @@ public final class ClientDisplayGroupBake {
             }
             if (!loggedReflectiveField) {
                 loggedReflectiveField = true;
-                CrythstBoost.LOGGER.info("Display modelParts fallback field: {}",
+                CrythstBoost.LOGGER.debug("Display modelParts fallback field: {}",
                         reflectivePartsField != null ? reflectivePartsField.getName() : "none");
             }
         }
@@ -685,7 +685,7 @@ public final class ClientDisplayGroupBake {
             }
             if (!loggedMeshField) {
                 loggedMeshField = true;
-                CrythstBoost.LOGGER.info("Display mesh fallback field: {}",
+                CrythstBoost.LOGGER.debug("Display mesh fallback field: {}",
                         reflectiveMeshField != null ? reflectiveMeshField.getName() : "none");
             }
         }
@@ -723,7 +723,7 @@ public final class ClientDisplayGroupBake {
                             .append(describe(value));
                 }
             }
-            CrythstBoost.LOGGER.info(out.toString());
+            CrythstBoost.LOGGER.debug(out.toString());
         } catch (Throwable t) {
             CrythstBoost.LOGGER.warn("Display field dump failed: {}", label, t);
         }
@@ -784,7 +784,7 @@ public final class ClientDisplayGroupBake {
             MeshView mesh = mesh(resolved);
             if (!loggedResolveSuccess) {
                 loggedResolveSuccess = true;
-                CrythstBoost.LOGGER.info(
+                CrythstBoost.LOGGER.debug(
                         "Display model resolve OK: state={} empty={} parts={} mesh={} rt={} special={}",
                         blockState, resolved.isEmpty(),
                         parts != null ? parts.size() : -1,
@@ -910,7 +910,7 @@ public final class ClientDisplayGroupBake {
         long dataVersion = dataVersion(rootEntity, memberList);
         if (meshes.isEmpty() && !loggedNoEligibleDetail && entries.size() >= 8) {
             loggedNoEligibleDetail = true;
-            CrythstBoost.LOGGER.info(
+            CrythstBoost.LOGGER.debug(
                     "Display bake no-eligible detail: members={} skips={}",
                     entries.size(), skips);
         }
