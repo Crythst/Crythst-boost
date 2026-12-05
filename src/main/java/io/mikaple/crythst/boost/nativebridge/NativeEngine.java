@@ -59,10 +59,12 @@ public final class NativeEngine {
         this.input = allocate(INITIAL_RECORDS);
         this.output = ByteBuffer.allocateDirect(UpdateRecord.BYTES).order(ByteOrder.nativeOrder());
         this.statsBuffer = ByteBuffer.allocateDirect(NativeStats.BYTES).order(ByteOrder.nativeOrder());
-        boolean mirrorStates = skipNoop || config.nativeWireTarget || config.nativeWireCallbackCache;
+        boolean mirrorStates = skipNoop || config.nativeWireTarget
+                || config.nativeWireCallbackCache || config.nativeWireGraph;
         this.sections = new SectionMirror(level, handle, mirrorStates);
         this.wireGraphEnabled = config.nativeWireGraph;
-        if (skipNoop || config.nativeWireTarget || config.nativeWireCallbackCache) {
+        if (skipNoop || config.nativeWireTarget || config.nativeWireCallbackCache
+                || config.nativeWireGraph) {
             int result = NativeBridge.setStateFlags(handle, BlockStateFlags.build());
             if (result == 0) {
                 result = NativeBridge.setStatePowers(handle, BlockStateFlags.buildPowers());

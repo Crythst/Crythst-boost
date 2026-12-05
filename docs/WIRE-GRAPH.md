@@ -77,9 +77,10 @@
 - Phase 4：改为**级联末尾统一 flush**，不再每个导线回调都 JNI drain；
 - 31×31 红石线 200 tick：**41.3 ms/toggle**（baseline 47.2，约 -12.5%）；
 - 已加入有序 fallback 队列：graph drain 失败时清空部分图状态，并按 enqueue 顺序对 pending 导线执行 vanilla `updatePowerStrength`；
-- 自动逐操作测试连续 3 次通过（20 case），selftest 通过；
-- 但当前 31×31 压力实测约 **48.2 ms/toggle**（baseline 47.2），没有性能收益；
-- `nativeWireGraph` 仍默认关闭；下一步要找出为何早期 41.3 的路径在当前完整 fallback/section 处理下消失。
+- 修正了 state flags/powers 未因 `nativeWireGraph` 构建的问题后，graph 真正生效；
+- 自动逐操作测试仍失败：`local=6,2,3` native 残留 redstone_wire，vanilla 已变 air（unsupported wire 的 `canSurvive`/shape 删除路径未覆盖）；
+- `nativeWireGraph` 必须保持默认关闭；
+- 剩余 blocker：graph 只处理功率，不完整复刻 `neighborChanged` 前的 `canSurvive` 删除、PP/shape 更新和中间态顺序。
 
 ## 预期
 

@@ -525,16 +525,22 @@ impl Engine {
     }
 
     fn enqueue_wire_neighbourhood(&mut self, pos: i64) {
-        const OFFSETS: [(i32, i32, i32); 15] = [
-            (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0),
-            (-1, 1, 0), (1, 1, 0), (0, 1, -1), (0, 1, 1),
-            (-1, -1, 0), (1, -1, 0), (0, -1, -1), (0, -1, 1), (0, 0, 0),
-        ];
+        // Conservative 5x5x5 box: getBestNeighborSignal reads six neighbours
+        // and getIncomingWireSignal reads horizontal + above/below second-order
+        // positions. Enqueuing every wire in a two-block radius guarantees the
+        // dirty worklist cannot miss a dependent wire.
         let (x, y, z) = unpack(pos);
-        for (dx, dy, dz) in OFFSETS {
-            let candidate = pack(x + dx, y + dy, z + dz);
-            if self.wire_graph.is_wire(candidate) {
-                self.wire_graph.enqueue(candidate);
+        for dx in -2..=2 {
+            for dy in -2..=2 {
+                for dz in -2..=2 {
+                    if dx == 0 && dy == 0 && dz == 0 {
+                        continue;
+                    }
+                    let candidate = pack(x + dx, y + dy, z + dz);
+                    if self.wire_graph.is_wire(candidate) {
+                        self.wire_graph.enqueue(candidate);
+                    }
+                }
             }
         }
     }
@@ -560,7 +566,7 @@ impl Engine {
                 self.wire_graph.remove_wire(pos);
                 continue;
             }
-            let target = self.wire_target_full(pos);
+            let target = self.wire_target_full_graph(pos);
             if target < 0 {
                 // Discard partially-advanced graph state; Java falls back to
                 // vanilla for the pending wires and the graph is rebuilt.
@@ -617,6 +623,16 @@ impl Engine {
         } else {
             0
         }
+    }
+
+    #[inline]
+    fn wire_power_at(&self, pos: i64, state_id: u32, graph: Option<&WireGraph>) -> u8 {
+        if self.flags(state_id) & FLAG_REDSTONE_WIRE == 0 {
+            return 0;
+        }
+        graph
+            .and_then(|graph| graph.power(pos))
+            .unwrap_or_else(|| self.wire_power(state_id))
     }
 
     #[inline]
@@ -686,6 +702,14 @@ impl Engine {
     /// so wire neighbours are not signal sources here. Any real signal-source
     /// neighbour makes this return -1 and Java falls back.
     pub fn wire_target_full(&self, pos: i64) -> i32 {
+        self.wire_target_full_impl(pos, None)
+    }
+
+    pub fn wire_target_full_graph(&self, pos: i64) -> i32 {
+        self.wire_target_full_impl(pos, Some(&self.wire_graph))
+    }
+
+    fn wire_target_full_impl(&self, pos: i64, graph: Option<&WireGraph>) -> i32 {
         let mut block_signal = 0u8;
         for direction in [
             Direction::West,
@@ -710,13 +734,22 @@ impl Engine {
                 return -1;
             }
         }
-        self.wire_target_power(pos, block_signal)
+        self.wire_target_power_impl(pos, block_signal, graph)
     }
 
     /// Native equivalent of `RedstoneWireEvaluator.getIncomingWireSignal`.
     /// Returns `-1` when any required section/state/conductor flag is unknown,
     /// so Java can fall back to the authoritative lookup.
     pub fn wire_target_power(&self, pos: i64, block_signal: u8) -> i32 {
+        self.wire_target_power_impl(pos, block_signal, None)
+    }
+
+    fn wire_target_power_impl(
+        &self,
+        pos: i64,
+        block_signal: u8,
+        graph: Option<&WireGraph>,
+    ) -> i32 {
         if block_signal == 15 {
             return 15;
         }
@@ -739,21 +772,23 @@ impl Engine {
                 return -1;
             };
             if self.flags(neighbor_state) & FLAG_REDSTONE_WIRE != 0 {
-                incoming = incoming.max(self.wire_power(neighbor_state));
+                incoming = incoming.max(self.wire_power_at(neighbor_pos, neighbor_state, graph));
             }
             let Some(neighbor_conductor) = self.conductor(neighbor_state) else {
                 return -1;
             };
             if neighbor_conductor && !above_conductor {
-                let Some(state) = self.state_at(relative(neighbor_pos, Direction::Up)) else {
+                let above_neighbor_pos = relative(neighbor_pos, Direction::Up);
+                let Some(state) = self.state_at(above_neighbor_pos) else {
                     return -1;
                 };
-                incoming = incoming.max(self.wire_power(state));
+                incoming = incoming.max(self.wire_power_at(above_neighbor_pos, state, graph));
             } else if !neighbor_conductor {
-                let Some(state) = self.state_at(relative(neighbor_pos, Direction::Down)) else {
+                let below_neighbor_pos = relative(neighbor_pos, Direction::Down);
+                let Some(state) = self.state_at(below_neighbor_pos) else {
                     return -1;
                 };
-                incoming = incoming.max(self.wire_power(state));
+                incoming = incoming.max(self.wire_power_at(below_neighbor_pos, state, graph));
             }
         }
         block_signal.max(incoming.saturating_sub(1)) as i32

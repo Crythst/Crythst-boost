@@ -76,6 +76,14 @@ public final class WireWorldRandomTest {
                             int lx = index % SIZE_X;
                             int lz = (index / SIZE_X) % SIZE_Z;
                             int ly = index / (SIZE_X * SIZE_Z);
+                            net.minecraft.world.level.block.state.BlockState nativeState =
+                                    net.minecraft.world.level.block.Block.stateById(nativeStates[index]);
+                            net.minecraft.world.level.block.state.BlockState vanillaState =
+                                    net.minecraft.world.level.block.Block.stateById(vanillaStates[index]);
+                            CrythstBoost.LOGGER.error("WIREGRAPH mismatch spec={} local={},{},{}"
+                                            + " native={} vanilla={} nativeId={} vanillaId={}",
+                                    java.util.Arrays.toString(spec), lx, ly, lz,
+                                    nativeState, vanillaState, nativeStates[index], vanillaStates[index]);
                             return new Result(false, "case " + test + " op " + op
                                     + " mismatch at local " + lx + "," + ly + "," + lz
                                     + ": native=" + nativeStates[index]

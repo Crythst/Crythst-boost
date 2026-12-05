@@ -53,6 +53,8 @@ public final class WireGraphRuntime {
                 int count = engine.wireGraphDrain(output, BATCH);
                 if (count <= 0) {
                     if (count < 0) {
+                        io.mikaple.crythst.boost.CrythstBoost.LOGGER.warn(
+                                "WIREGRAPH fallback: unsupported target");
                         // Unsupported signal source / unknown state. Rebuild
                         // from the section mirror; vanilla handles future
                         // updates for this component.
@@ -67,11 +69,18 @@ public final class WireGraphRuntime {
                     int power = (int) output.getLong(i * 16 + 8);
                     BlockPos pos = BlockPos.of(packed);
                     BlockState state = level.getBlockState(pos);
-                    if (state.is(Blocks.REDSTONE_WIRE)
-                            && (int) state.getValue(RedstoneWireBlock.POWER) != power) {
-                        level.setBlock(pos,
-                                state.setValue(RedstoneWireBlock.POWER, power), 2);
-                        changed.add(pos.immutable());
+                    if (state.is(Blocks.REDSTONE_WIRE)) {
+                        if (!state.canSurvive(level, pos)) {
+                            // The graph bypassed the vanilla neighbourChanged
+                            // support check; apply the same removal here.
+                            level.removeBlock(pos, false);
+                            continue;
+                        }
+                        if ((int) state.getValue(RedstoneWireBlock.POWER) != power) {
+                            level.setBlock(pos,
+                                    state.setValue(RedstoneWireBlock.POWER, power), 2);
+                            changed.add(pos.immutable());
+                        }
                     }
                 }
                 for (BlockPos changedPos : changed) {

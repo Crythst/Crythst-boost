@@ -19,7 +19,9 @@ import java.nio.file.Path;
  */
 public final class BoostConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static volatile BoostConfig instance = new BoostConfig();
+    // Load at class-init time: RedstoneWireBlock construction (which chooses the
+    // evaluator) happens before ModInitializer#onInitialize.
+    private static volatile BoostConfig instance = load();
 
     /** Master switch. When false, every level keeps the vanilla updater. */
     public boolean enabled = true;
