@@ -178,7 +178,7 @@ public final class BoostConfig {
      * Reuse resolved block-display models while the block state is unchanged.
      * Disable if a mod mutates display block models without replacing the state.
      */
-    public boolean clientDisplayModelCache = false;
+    public boolean clientDisplayModelCache = true;
     /**
      * Experimental: bake static Axiom-style block-display ride trees into one
      * group-local mesh and replay it once per RenderType. Falls back to the
