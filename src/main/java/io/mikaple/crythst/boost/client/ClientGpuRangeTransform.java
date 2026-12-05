@@ -73,8 +73,10 @@ import static org.lwjgl.vulkan.VK10.*;
  */
 public final class ClientGpuRangeTransform {
     private static final int GROUP_SIZE = 64;
-    /** mat4 transform + firstFloat + vertexCount + strideFloats + positionOffsetFloats. */
-    private static final int PUSH_CONSTANT_SIZE = 16 * Float.BYTES + 4 * Integer.BYTES;
+    /** totalVertices + runCount, padded to 16 bytes. */
+    private static final int PUSH_CONSTANT_SIZE = 4 * Integer.BYTES;
+    /** std430 Run: mat4 + five uints + three padding uints. */
+    private static final int RUN_BYTES = 96;
 
     private ClientGpuRangeTransform() {
     }
@@ -171,6 +173,22 @@ public final class ClientGpuRangeTransform {
                 ? vulkanDevice.computeQueue().queueFamilyIndex()
                 : graphicsQueueFamily;
 
+        GpuBuffer runGpuBuffer;
+        VulkanGpuBuffer runVulkanBuffer;
+        try {
+            runGpuBuffer = gpuDevice.createBuffer(
+                    () -> "crythstboost transform runs",
+                    GpuBuffer.USAGE_VERTEX, buildRunBuffer(prepared));
+        } catch (Throwable t) {
+            logFailure("could not create GPU run buffer", t);
+            throw new IllegalStateException("could not create GPU run buffer", t);
+        }
+        if (!(runGpuBuffer instanceof VulkanGpuBuffer foundRunBuffer)) {
+            runGpuBuffer.close();
+            return;
+        }
+        runVulkanBuffer = foundRunBuffer;
+
         long descriptorPool = VK_NULL_HANDLE;
         long commandPool = VK_NULL_HANDLE;
         long computeFence = VK_NULL_HANDLE;
@@ -196,7 +214,7 @@ public final class ClientGpuRangeTransform {
                 VkDescriptorPoolSize.Buffer poolSize = VkDescriptorPoolSize.calloc(1, stack);
                 poolSize.get(0)
                         .type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                        .descriptorCount(1);
+                        .descriptorCount(2);
                 VkDescriptorPoolCreateInfo poolInfo = VkDescriptorPoolCreateInfo.calloc(stack)
                         .sType(VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO)
                         .maxSets(1)
@@ -213,20 +231,33 @@ public final class ClientGpuRangeTransform {
                         "vkAllocateDescriptorSets");
                 long descriptorSet = handle.get(0);
 
-                VkDescriptorBufferInfo.Buffer bufferInfo =
+                VkDescriptorBufferInfo.Buffer vertexInfo =
                         VkDescriptorBufferInfo.calloc(1, stack);
-                bufferInfo.get(0)
+                vertexInfo.get(0)
                         .buffer(vulkanBuffer.vkBuffer())
                         .offset(0)
                         .range(VK_WHOLE_SIZE);
-                VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
+                VkDescriptorBufferInfo.Buffer runInfo =
+                        VkDescriptorBufferInfo.calloc(1, stack);
+                runInfo.get(0)
+                        .buffer(runVulkanBuffer.vkBuffer())
+                        .offset(0)
+                        .range(VK_WHOLE_SIZE);
+                VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(2, stack);
                 write.get(0)
                         .sType(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET)
                         .dstSet(descriptorSet)
                         .dstBinding(0)
                         .descriptorCount(1)
                         .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                        .pBufferInfo(bufferInfo);
+                        .pBufferInfo(vertexInfo);
+                write.get(1)
+                        .sType(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET)
+                        .dstSet(descriptorSet)
+                        .dstBinding(1)
+                        .descriptorCount(1)
+                        .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                        .pBufferInfo(runInfo);
                 vkUpdateDescriptorSets(device, write, null);
 
                 VkCommandPoolCreateInfo commandPoolInfo = VkCommandPoolCreateInfo.calloc(stack)
@@ -271,15 +302,23 @@ public final class ClientGpuRangeTransform {
                 vkCmdBindDescriptorSets(computeCommands, VK_PIPELINE_BIND_POINT_COMPUTE,
                         pipelineLayout, 0, stack.longs(descriptorSet), null);
 
+                long totalVertices = 0L;
+                for (PreparedRun run : prepared) {
+                    totalVertices += run.vertexCount;
+                }
+                if (totalVertices > Integer.MAX_VALUE) {
+                    throw new IllegalStateException("too many vertices: " + totalVertices);
+                }
                 ByteBuffer push = stack.malloc(PUSH_CONSTANT_SIZE)
                         .order(ByteOrder.nativeOrder());
-                for (PreparedRun run : prepared) {
-                    writePushConstants(push, run);
-                    vkCmdPushConstants(computeCommands, pipelineLayout,
-                            VK_SHADER_STAGE_COMPUTE_BIT, 0, push);
-                    int groups = (run.vertexCount + GROUP_SIZE - 1) / GROUP_SIZE;
-                    vkCmdDispatch(computeCommands, groups, 1, 1);
-                }
+                push.putInt(0, (int) totalVertices);
+                push.putInt(Integer.BYTES, prepared.size());
+                push.putInt(2 * Integer.BYTES, 0);
+                push.putInt(3 * Integer.BYTES, 0);
+                vkCmdPushConstants(computeCommands, pipelineLayout,
+                        VK_SHADER_STAGE_COMPUTE_BIT, 0, push);
+                int groups = ((int) totalVertices + GROUP_SIZE - 1) / GROUP_SIZE;
+                vkCmdDispatch(computeCommands, groups, 1, 1);
 
                 VkMemoryBarrier.Buffer afterDispatch = VkMemoryBarrier.calloc(1, stack);
                 afterDispatch.get(0)
@@ -417,6 +456,7 @@ public final class ClientGpuRangeTransform {
             if (descriptorPool != VK_NULL_HANDLE) {
                 vkDestroyDescriptorPool(device, descriptorPool, null);
             }
+            runGpuBuffer.close();
         }
     }
 
@@ -458,12 +498,14 @@ public final class ClientGpuRangeTransform {
         long pipeline = VK_NULL_HANDLE;
         try {
             VkDescriptorSetLayoutBinding.Buffer binding =
-                    VkDescriptorSetLayoutBinding.calloc(1, stack);
-            binding.get(0)
-                    .binding(0)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(1)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+                    VkDescriptorSetLayoutBinding.calloc(2, stack);
+            for (int i = 0; i < 2; i++) {
+                binding.get(i)
+                        .binding(i)
+                        .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                        .descriptorCount(1)
+                        .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+            }
             VkDescriptorSetLayoutCreateInfo layoutInfo =
                     VkDescriptorSetLayoutCreateInfo.calloc(stack)
                             .sType(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO)
@@ -579,12 +621,25 @@ public final class ClientGpuRangeTransform {
         return prepared;
     }
 
-    private static void writePushConstants(ByteBuffer push, PreparedRun run) {
-        run.transform.get(push.position(0).asFloatBuffer());
-        push.putInt(16 * Float.BYTES, (int) run.firstFloat);
-        push.putInt(16 * Float.BYTES + Integer.BYTES, run.vertexCount);
-        push.putInt(16 * Float.BYTES + 2 * Integer.BYTES, run.strideFloats);
-        push.putInt(16 * Float.BYTES + 3 * Integer.BYTES, run.positionOffsetFloats);
+    private static ByteBuffer buildRunBuffer(List<PreparedRun> runs) {
+        ByteBuffer data = ByteBuffer.allocateDirect(runs.size() * RUN_BYTES)
+                .order(ByteOrder.nativeOrder());
+        int vertexStart = 0;
+        for (PreparedRun run : runs) {
+            run.vertexStart = vertexStart;
+            run.transform.get(data);
+            data.putInt((int) run.firstFloat);
+            data.putInt(run.vertexCount);
+            data.putInt(run.strideFloats);
+            data.putInt(run.positionOffsetFloats);
+            data.putInt(run.vertexStart);
+            data.putInt(0);
+            data.putInt(0);
+            data.putInt(0);
+            vertexStart += run.vertexCount;
+        }
+        data.flip();
+        return data;
     }
 
     private static byte[] readSpirv(String resource) {
@@ -612,6 +667,7 @@ public final class ClientGpuRangeTransform {
         private final StagedVertexBuffer.Draw draw;
         private final long firstFloat;
         private int vertexCount;
+        private int vertexStart;
         private final int strideFloats;
         private final int positionOffsetFloats;
         private final Matrix4f transform;

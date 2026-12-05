@@ -1,40 +1,70 @@
 #version 450 core
 
-// Experimental world model transform.
+// Batched world model transform.
 //
-// The staged world vertex buffer contains the format used by the model draw
-// (for example ENTITY or BLOCK). The capture path wrote root-local positions;
-// this shader applies the captured submit pose in place, one vertex per
-// invocation. Normals are intentionally not transformed yet.
+// All captured ranges are stored in a second SSBO. One dispatch walks every
+// vertex; a binary search over the per-run cumulative vertex starts picks the
+// transform for that vertex. This replaces one dispatch per run.
 layout(local_size_x = 64) in;
 
 layout(std430, binding = 0) buffer Vertices {
     float data[];
 } vertices;
 
-layout(push_constant) uniform Params {
+struct Run {
     mat4 transform;
     uint firstFloat;
     uint vertexCount;
     uint strideFloats;
     uint positionOffsetFloats;
+    uint vertexStart;
+    uint pad0;
+    uint pad1;
+    uint pad2;
+};
+
+layout(std430, binding = 1) buffer Runs {
+    Run runs[];
+} runBuffer;
+
+layout(push_constant) uniform Params {
+    uint totalVertices;
+    uint runCount;
+    uint pad0;
+    uint pad1;
 } params;
 
 void main() {
     uint index = gl_GlobalInvocationID.x;
-    if (index >= params.vertexCount) {
+    if (index >= params.totalVertices || params.runCount == 0u) {
         return;
     }
 
-    uint base = params.firstFloat + params.positionOffsetFloats
-            + index * params.strideFloats;
+    uint lo = 0u;
+    uint hi = params.runCount - 1u;
+    while (lo < hi) {
+        uint mid = (lo + hi + 1u) >> 1u;
+        if (runBuffer.runs[mid].vertexStart <= index) {
+            lo = mid;
+        } else {
+            hi = mid - 1u;
+        }
+    }
+
+    Run run = runBuffer.runs[lo];
+    uint local = index - run.vertexStart;
+    if (local >= run.vertexCount) {
+        return;
+    }
+
+    uint base = run.firstFloat + run.positionOffsetFloats + local * run.strideFloats;
     vec4 position = vec4(
         vertices.data[base],
         vertices.data[base + 1u],
         vertices.data[base + 2u],
         1.0
     );
-    vec4 transformed = params.transform * position;
+    vec4 transformed = run.transform * position;
     vertices.data[base] = transformed.x;
     vertices.data[base + 1u] = transformed.y;
     vertices.data[base + 2u] = transformed.z;
