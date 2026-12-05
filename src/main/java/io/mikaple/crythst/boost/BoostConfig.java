@@ -172,6 +172,11 @@ public final class BoostConfig {
     public boolean clientTextCache = true;
     /** Maximum number of prepared text entries (outline cache uses a quarter). */
     public int clientTextCacheSize = 2048;
+    /**
+     * Experimental: skip entity name-tag submission beyond this distance, in
+     * blocks. Players are never culled. 0 keeps vanilla name-tag rendering.
+     */
+    public int clientNameTagMaxDistance = 48;
 
     public static BoostConfig get() {
         return instance;

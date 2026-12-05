@@ -84,6 +84,16 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
 
 注意：这是布局/glyph 列表缓存，不是把 glyph 顶点变换搬到 GPU。真正的 glyph GPU 批处理仍需要类似 Accelerated Rendering 的渲染管线改造。
 
+## Name tag 距离剔除
+
+`EntityRenderer.submitNameDisplay` 在每帧提交 name tag 前检查 `EntityRenderState.distanceToCameraSq`（vanilla 提取 render state 时已计算）：
+
+- `clientNameTagMaxDistance`：默认 48，单位方块；`0` 完全保持 vanilla；
+- 玩家和没有 `entityType` 的 render state 永不剔除；
+- 只跳过文本提交，不改动实体本体、名称或 vanilla 的 `shouldShowName` 规则。
+
+远处 name tag 本来也可能因太小而难以辨认，但自定义名称/队伍颜色等信息会因此不可见；需要时把该值调大或设为 `0`。
+
 ## 配置示例
 
 ```json
@@ -103,7 +113,8 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
   "clientProjectileMaxDistance": 48,
   "clientEntityTickDistance": 96,
   "clientTextCache": true,
-  "clientTextCacheSize": 2048
+  "clientTextCacheSize": 2048,
+  "clientNameTagMaxDistance": 48
 }
 ```
 
@@ -115,7 +126,8 @@ Minecraft 26.3 每帧都会对每个文本提交重新执行 `Font.prepareText`�
   "clientBlockEntityTickDistance": 48,
   "clientItemEntityMaxDistance": 24,
   "clientProjectileMaxDistance": 32,
-  "clientEntityTickDistance": 64
+  "clientEntityTickDistance": 64,
+  "clientNameTagMaxDistance": 32
 }
 ```
 

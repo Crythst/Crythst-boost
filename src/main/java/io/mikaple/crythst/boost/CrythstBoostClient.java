@@ -23,7 +23,7 @@ public final class CrythstBoostClient implements ClientModInitializer {
                         + "frustum={}, stateCache={}, typeBatching={}, "
                         + "globalMaxDistance={}, beTickDistance={}, "
                         + "entityCulling={}, entityTickDistance={}, "
-                        + "textCache={}, textCacheSize={}",
+                        + "textCache={}, textCacheSize={}, nameTagMaxDistance={}",
                 config.clientBlockEntityCulling,
                 config.clientBlockEntityMaxDistance,
                 config.clientBlockEntityFrustumCulling,
@@ -34,7 +34,8 @@ public final class CrythstBoostClient implements ClientModInitializer {
                 config.clientEntityCulling,
                 config.clientEntityTickDistance,
                 config.clientTextCache,
-                config.clientTextCacheSize);
+                config.clientTextCacheSize,
+                config.clientNameTagMaxDistance);
 
         ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 new SimpleSynchronousResourceReloadListener() {

@@ -17,6 +17,7 @@
     "client.BlockEntityStateCacheMixin",
     "client.ClientLevelEntityTickMixin",
     "client.EntityRenderDispatcherMixin",
+    "client.EntityRendererMixin",
     "client.LevelBlockEntityTickMixin",
     "client.LevelExtractorMixin",
     "client.TextFeatureRendererMixin"
