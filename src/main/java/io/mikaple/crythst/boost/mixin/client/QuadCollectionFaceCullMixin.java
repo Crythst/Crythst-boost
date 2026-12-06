@@ -174,9 +174,13 @@ public abstract class QuadCollectionFaceCullMixin {
         }
 
         private static long pack(float x, float y, float z) {
-            final long qx = Math.round(x * 512.0);
-            final long qy = Math.round(y * 512.0);
-            final long qz = Math.round(z * 512.0);
+            // Block-model coordinates are block-local (0..1) and can contain
+            // very thin elements (scaffolding's top slab is 0.01/16 thick), so
+            // quantize finely enough that opposite faces of a thin slab do not
+            // collapse onto the same key.
+            final long qx = Math.round(x * 32768.0);
+            final long qy = Math.round(y * 32768.0);
+            final long qz = Math.round(z * 32768.0);
             if (qx < -(1L << 20) || qx >= (1L << 20)
                     || qy < -(1L << 20) || qy >= (1L << 20)
                     || qz < -(1L << 20) || qz >= (1L << 20)) {
