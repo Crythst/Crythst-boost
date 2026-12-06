@@ -1,6 +1,6 @@
 # Crythst Boost
 
-**Crythst Boost** 是面向 **Minecraft / Fabric 26.3** 的性能模组：服务端把**方块更新调度层**用 Rust 原生实现，客户端提供额外的方块实体剔除；两边都保留原版行为/渲染回退路径。
+**Crythst Boost** 是面向 **Minecraft / Fabric 26.3** 的性能模组：服务端把**方块更新调度层**用 Rust 原生实现，客户端提供方块实体/展示实体/文字/粒子等提取与渲染优化；两边都保留原版行为/渲染回退路径。
 
 - 模组 ID：`crythst_boost`
 - 包名：`io.mikaple.crythst.boost`
@@ -42,7 +42,7 @@ Crythst Boost 把这套调度搬进 Rust：
 
 以下子系统仍由 vanilla 负责，以保证微时序完全一致：
 
-- 方块实体 tick（可选客户端距离剔除，默认关闭）；
+- 方块实体 tick（客户端可选 64 格距离剔除）；
 - 随机刻；
 - 方块行为本身的 native 重写（红石线、比较器、活塞等仍调用 Java）。
 
@@ -149,14 +149,21 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "clientExperienceOrbMaxDistance": 16,
   "clientProjectileMaxDistance": 48,
   "clientEntityTickDistance": 96,
+  "clientSkipStaticDisplayEntityTicks": true,
+  "clientDisplayModelCache": true,
+  "clientBlockModelFaceCull": true,
+  "clientDisplayGroupBake": true,
+  "clientDisplayGroupBakeMinMembers": 2,
   "clientTextCache": true,
+  "clientParticleOptimizations": true,
   "clientTextCacheSize": 2048,
   "clientTextCacheGlyphBudget": 32768,
   "clientNameTagMaxDistance": 48,
   "clientSignMaxDistance": 0,
   "clientSignMaxCount": 1024,
-  "clientTextGpuTransform": true,
-  "clientModelGpuTransform": true
+  "clientTextGpuTransform": false,
+  "clientModelGpuTransform": false,
+  "clientAutoGpuTransform": false
 }
 ```
 
@@ -196,12 +203,16 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `clientTextCacheGlyphBudget` | 文本缓存总 glyph 预算，运行时钳制到 1..1000000；用于限制缓存内存（默认 32768） |
 | `clientNameTagMaxDistance` | 实验：跳过该距离外的实体 name tag 提交，单位方块；玩家永不剔除，`0` 保持 vanilla（默认 48） |
 | `clientSignMaxDistance` | 告示牌/悬挂告示牌专用距离上限；`0` 不额外限制（默认 0） |
-| `clientDisplayGroupBake` | 实验：把静止 Axiom 骑乘树中的 block display 烘焙成组局部网格，每 RenderType 一次提交；默认开，异常时关掉 |
-| `clientDisplayModelCache` | 实验：复用 block display 未变化方块状态的已解析模型；默认关（早期版本有 `modelParts` 为空的问题） |
+| `clientDisplayGroupBake` | 把静止 Axiom 骑乘树中的不透明 FIXED block display 烘焙成组局部网格，每 RenderType 每帧只提交一次；组根仍走 vanilla，已烘焙成员跳过逐实体可见性/提取/提交。默认开 |
+| `clientDisplayGroupBakeMinMembers` | 组至少包含多少个成员才尝试烘焙（默认 2） |
+| `clientDisplayModelCache` | 复用 block display 未变化方块状态的已解析模型（并读取 Fabric `MutableMesh`），避免每帧 `BlockModelResolver.update`；默认开 |
+| `clientBlockModelFaceCull` | 剔除 baked block model 中位置完全重合、朝向相反且两边都带显式 `cullface` 的内部面，缓解大量 cube 堆叠模型；没有 `cullface` 的面永不删除。默认开 |
 | `clientSkipStaticDisplayEntityTicks` | 跳过完全静止的展示实体 tick（无待处理更新、无插值）；默认开，精细模型场景减少每 tick 开销 |
+| `clientParticleOptimizations` | CPU 侧粒子优化：提取阶段数组快照迭代、复用 facing quaternion、缓存 layer storage；不改变粒子 tick/生命周期/绘制方式。默认开 |
 | `clientSignMaxCount` | 每帧最多提取/提交的告示牌文字数量，提取前按距离保留最近的一批；空白告示牌直接跳过；告示牌板子属于地形，不受影响；`0` 关闭（默认 1024） |
-| `clientTextGpuTransform` | 实验：Vulkan-only，把 HUD/界面文本和告示牌等世界文本 glyph 的位置矩阵从 CPU 移到 GPU compute，在 staged vertex buffer 上原地变换；每帧阻塞同步，OpenGL/其他后端自动回退 vanilla，默认开启 |
-| `clientModelGpuTransform` | 实验：Vulkan-only，把 `ModelFeatureRenderer` 和 `BlockModelFeatureRenderer` 提交的世界模型位置矩阵从 CPU 移到 GPU compute，在 staged world vertex buffer 上原地变换；当前只变换位置、不保证法线，不覆盖自定义方块实体几何和地形区块里的告示牌板子；pipeline 链跨帧缓存，descriptor/command pool 仍按帧创建；排序型半透明 draw 会自动回退 CPU，默认开启 |
+| `clientTextGpuTransform` | 实验：Vulkan-only，把 HUD/界面文本和告示牌等世界文本 glyph 的位置矩阵从 CPU 移到 GPU compute，在 staged vertex buffer 上原地变换；使用 timeline semaphore 非阻塞同步，OpenGL/其他后端自动回退 vanilla；GPU 瓶颈场景可能负优化，默认关闭 |
+| `clientModelGpuTransform` | 实验：Vulkan-only，把 `ModelFeatureRenderer` 和 `BlockModelFeatureRenderer` 提交的世界模型位置/法线矩阵从 CPU 移到 GPU compute，在 staged world vertex buffer 上原地变换；非阻塞同步；排序型半透明 draw 自动回退 CPU，默认关闭 |
+| `clientAutoGpuTransform` | 实验：周期性 A/B 测量 GPU 变换开/关的帧时间并自动选择更快的一项，结果持久化；场景变化时可能误判，默认关闭 |
 
 文本缓存使用不可变内容快照（每个 glyph 的 codepoint、Style 和位置）作为 key，而不是 `FormattedCharSequence` 对象身份，因此可变组件内容变化后不会命中旧布局。单条文本最多缓存 1024 个 glyph，超长或 `obfuscated` 文本直接走 vanilla；字体 provider 变化（Force Unicode/日语选项）、资源包重载和断开连接时都会清空缓存。由于每次调用需要遍历一次文本生成/比较快照，长文本会多一次 O(glyphs) 成本；单条超长文本不缓存。
 
@@ -209,15 +220,17 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 
 客户端额外提供：
 
-- 普通方块实体的距离上限和逐实体视锥剔除；
-- 静态方块实体 render state 缓存（告示牌、旗帜、头颅、陶罐、书架等）；
-- 提交前按方块实体类型分组；
-- 掉落物/经验球/弹射物和可选全局实体距离剔除；
-- 远处方块实体与实体的客户端 tick 剔除；
+- 普通方块实体的距离上限和逐实体视锥剔除；完全没有静态模型、只能靠 BER 渲染的方块（箱子、潜影盒、床、旗帜等）不受硬距离上限影响；
+- 静态方块实体 render state 缓存（告示牌、旗帜、头颅、陶罐、书架等）和提交前类型分组；
+- 掉落物/经验球/弹射物和可选全局实体距离剔除；远处方块实体与实体的客户端 tick 剔除；
+- 展示实体组烘焙：静止 Axiom 骑乘树中的不透明 FIXED block display 合并为组局部网格，按 RenderType 每帧重放一次；组根仍走 vanilla，已烘焙成员跳过逐实体可见性/提取/提交；replay 缓存旋转/法线矩阵，每帧只叠加平移；
+- 单展示实体提取缓存：独立静态 `BlockDisplay` 复用首次提取的 render state，仍走原版 submit，不重复绘制；
+- 方块模型内部面剔除：在 `QuadCollection` 层删除位置完全重合、朝向相反且两边都带显式 `cullface` 的面；无 `cullface` 的面（铁链、玻璃板、脚手架薄板等）永不删除；
+- 文字渲染：修复每个 glyph 都新建 draw 的 O(n²) 问题、文本缓存快照哈希预计算、告示牌预算无意义时跳过扫描；
+- 粒子 CPU 优化：提取阶段数组快照迭代、facing quaternion 复用、layer storage 缓存；不改粒子 tick、生命周期或绘制方式；
 - 重复文本的 `Font.prepareText` 布局/字形列表缓存；
 - 远处实体 name tag 的距离剔除（玩家除外）；
-- 实验性 Vulkan GUI/HUD 文本 GPU 变换（`clientTextGpuTransform`，默认开）；
-- 实验性 Vulkan 世界模型 GPU 变换（`clientModelGpuTransform`，默认开，覆盖 `ModelFeatureRenderer` 和 `BlockModelFeatureRenderer`）。
+- 可选 Vulkan GUI/HUD 文本、世界模型 GPU 变换（`clientTextGpuTransform` / `clientModelGpuTransform`，默认关闭）；`clientAutoGpuTransform` 自动 A/B 默认也关闭。
 
 信标光束、末地传送门等全局渲染实体默认保持 vanilla；玩家、玩家载具和乘客不会被实体剔除。详见 [docs/CLIENT.md](docs/CLIENT.md)。
 
