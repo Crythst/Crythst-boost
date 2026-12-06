@@ -36,6 +36,7 @@
     "client.ModelFeatureRendererGpuMixin",
     "client.ParticleGroupTickDistanceMixin",
     "client.QuadCollectionFaceCullMixin",
+    "client.QuadParticleGroupFastExtractMixin",
     "client.QuadParticleRenderStateStorageMixin",
     "client.RenderTypeFeatureRendererGroupGpuMixin",
     "client.SingleQuadParticleQuaternionMixin",
