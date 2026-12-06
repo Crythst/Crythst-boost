@@ -159,8 +159,23 @@ public abstract class QuadCollectionFaceCullMixin {
         if (size < 2) {
             return Collections.emptySet();
         }
+        // Only faces with a JSON cullface are moved to a directional list.
+        // Unculled faces (chain links, pane planes, scaffolding's slab
+        // underside) are always drawn; two coincident opposite unculled faces
+        // are an intentional double-sided plane, not a hidden interior face.
+        final Set<BakedQuad> directional = Collections.newSetFromMap(new IdentityHashMap<>());
+        crythstboost$addAll(directional, down);
+        crythstboost$addAll(directional, up);
+        crythstboost$addAll(directional, north);
+        crythstboost$addAll(directional, south);
+        crythstboost$addAll(directional, west);
+        crythstboost$addAll(directional, east);
+
         final Map<FaceKey, EnumMap<Direction, List<BakedQuad>>> buckets = new HashMap<>();
         for (BakedQuad quad : all) {
+            if (!directional.contains(quad)) {
+                continue;
+            }
             final Direction direction = quad.direction();
             if (direction == null) {
                 continue;
@@ -190,6 +205,13 @@ public abstract class QuadCollectionFaceCullMixin {
             }
         }
         return removed == null ? Collections.emptySet() : removed;
+    }
+
+    @Unique
+    private static void crythstboost$addAll(Set<BakedQuad> target, List<BakedQuad> source) {
+        if (source != null && !source.isEmpty()) {
+            target.addAll(source);
+        }
     }
 
     /** Four quantized quad positions, sorted so winding is ignored. */
