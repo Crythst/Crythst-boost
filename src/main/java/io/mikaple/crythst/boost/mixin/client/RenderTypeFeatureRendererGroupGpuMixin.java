@@ -4,12 +4,18 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.mikaple.crythst.boost.client.ClientModelGpuTransform;
 import io.mikaple.crythst.boost.client.ClientWorldTextGpuTransform;
 import net.minecraft.client.renderer.StagedVertexBuffer;
+import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Exposes the draw chosen by a feature group right after the builder lookup.
@@ -20,6 +26,39 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class RenderTypeFeatureRendererGroupGpuMixin {
     @Shadow
     private StagedVertexBuffer.Draw lastDraw;
+
+    /**
+     * {@code RenderType.prepare()} builds a new {@link PreparedRenderType}
+     * (including a fresh {@code ScissorState}, which has identity equality and
+     * a freshly mapped dynamic-transform slice) on every call. The vanilla
+     * {@code getOrAddDraw} then looks it up in the per-group draw list with
+     * {@code indexOf}; because the new value never equals the stored one, every
+     * glyph/quad adds another draw and the list scan becomes O(n^2). Text-heavy
+     * scenes spend tens of percent there.
+     *
+     * <p>The group is built under one model-view/scissor state, so one prepared
+     * type per RenderType is enough. Returning the cached instance makes the
+     * existing {@code indexOf} compare by identity and actually merge draws.</p>
+     */
+    @Unique
+    private Map<RenderType, PreparedRenderType> crythstboost$preparedTypes;
+
+    @Redirect(method = "getOrAddDraw", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/rendertype/RenderType;"
+                    + "prepare()Lnet/minecraft/client/renderer/rendertype/PreparedRenderType;"))
+    private PreparedRenderType crythstboost$cachedPrepare(RenderType renderType) {
+        Map<RenderType, PreparedRenderType> cache = crythstboost$preparedTypes;
+        if (cache == null) {
+            cache = new HashMap<>();
+            crythstboost$preparedTypes = cache;
+        }
+        PreparedRenderType prepared = cache.get(renderType);
+        if (prepared == null) {
+            prepared = renderType.prepare();
+            cache.put(renderType, prepared);
+        }
+        return prepared;
+    }
 
     @Inject(method = "getVertexBuilder", at = @At("RETURN"))
     private void crythstboost$recordDraw(RenderType renderType,
