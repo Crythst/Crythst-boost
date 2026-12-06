@@ -211,6 +211,22 @@ public final class BoostConfig {
      * to tick every particle (vanilla behaviour).
      */
     public int clientParticleTickDistance = 96;
+    /**
+     * Skip ticking particles whose bounding box is outside the camera frustum.
+     * Off-screen particles freeze until they are visible again; visible effects
+     * are unaffected. Helps scenes where particle clouds extend around or
+     * behind the camera.
+     */
+    public boolean clientParticleFrustumTickCull = true;
+    /**
+     * Tick large particle groups on a small worker pool. The client thread
+     * joins before dead-particle removal and render extraction, so the engine
+     * never observes a concurrently mutated queue. Experimental; disable to
+     * restore vanilla single-threaded particle ticking.
+     */
+    public boolean clientParticleParallelTick = true;
+    /** Groups smaller than this many particles keep the vanilla serial tick. */
+    public int clientParticleParallelThreshold = 128;
     /** Maximum number of prepared text entries (outline cache uses a quarter). */
     public int clientTextCacheSize = 2048;
     /** Approximate total cached glyph budget across text entries. */
