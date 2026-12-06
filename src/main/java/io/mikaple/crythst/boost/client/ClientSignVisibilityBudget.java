@@ -45,6 +45,18 @@ public final class ClientSignVisibilityBudget {
     /** Section meshes that contain at least one selected sign. */
     private static Set<SectionMesh> allowedMeshes;
 
+    /**
+     * When the previous scan found no more signs than the limit, no sign is
+     * ever dropped, so repeated full scans over every visible section are pure
+     * overhead. Skip them for a short while or until the visible section set
+     * changes noticeably.
+     */
+    private static boolean budgetInactive;
+    private static long lastScanNanos;
+    private static int lastSectionCount = -1;
+    private static final long INACTIVE_RECHECK_NANOS = 250_000_000L;
+    private static final int INACTIVE_SECTION_SLACK = 8;
+
     private ClientSignVisibilityBudget() {
     }
 
@@ -56,11 +68,24 @@ public final class ClientSignVisibilityBudget {
         allowed = null;
         allowedMeshes = null;
         if (limit <= 0) {
+            budgetInactive = false;
+            lastSectionCount = -1;
             return;
         }
+        final int sectionCount = levelRenderer.visibleSections().size();
+        final long now = System.nanoTime();
+        if (budgetInactive
+                && Math.abs(sectionCount - lastSectionCount) <= INACTIVE_SECTION_SLACK
+                && now - lastScanNanos < INACTIVE_RECHECK_NANOS) {
+            return;
+        }
+        lastScanNanos = now;
+        lastSectionCount = sectionCount;
+
         Vec3 cameraPos = camera.position();
         PriorityQueue<Candidate> nearest =
                 new PriorityQueue<>(Math.max(1, limit + 1), FARTHEST_FIRST);
+        int signCount = 0;
         for (SectionRenderDispatcher.RenderSection section : levelRenderer.visibleSections()) {
             SectionMesh mesh = section.getSectionMesh();
             List<BlockEntity> blockEntities = mesh.getRenderableBlockEntities();
@@ -71,6 +96,7 @@ public final class ClientSignVisibilityBudget {
                 if (!(blockEntity instanceof SignBlockEntity) || hasNoText(blockEntity)) {
                     continue;
                 }
+                signCount++;
                 double distanceSqr = blockEntity.getBlockPos().distToCenterSqr(cameraPos);
                 if (nearest.size() < limit) {
                     nearest.add(new Candidate(blockEntity, mesh, distanceSqr));
@@ -80,6 +106,14 @@ public final class ClientSignVisibilityBudget {
                 }
             }
         }
+
+        if (signCount <= limit) {
+            // Nothing would be dropped; leave the redirect a no-op and stop
+            // rescanning until the section set or the recheck timer changes.
+            budgetInactive = true;
+            return;
+        }
+        budgetInactive = false;
 
         Set<BlockEntity> selected =
                 Collections.newSetFromMap(new IdentityHashMap<>());

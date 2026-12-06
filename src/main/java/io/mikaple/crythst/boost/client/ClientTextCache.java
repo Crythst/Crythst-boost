@@ -49,10 +49,23 @@ public final class ClientTextCache {
     private record Glyph(int position, int codepoint, Style style) {
     }
 
-    private record TextSnapshot(List<Glyph> glyphs, boolean obfuscated)
-            implements FormattedCharSequence {
-        private TextSnapshot {
-            glyphs = List.copyOf(glyphs);
+    private static final class TextSnapshot implements FormattedCharSequence {
+        private final List<Glyph> glyphs;
+        private final boolean obfuscated;
+        private final int hash;
+
+        private TextSnapshot(List<Glyph> glyphs, boolean obfuscated) {
+            this.glyphs = List.copyOf(glyphs);
+            this.obfuscated = obfuscated;
+            this.hash = 31 * this.glyphs.hashCode() + (obfuscated ? 1 : 0);
+        }
+
+        List<Glyph> glyphs() {
+            return glyphs;
+        }
+
+        boolean obfuscated() {
+            return obfuscated;
         }
 
         @Override
@@ -63,6 +76,24 @@ public final class ClientTextCache {
                 }
             }
             return true;
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) {
+                return true;
+            }
+            if (!(other instanceof TextSnapshot snapshot)) {
+                return false;
+            }
+            return obfuscated == snapshot.obfuscated
+                    && hash == snapshot.hash
+                    && glyphs.equals(snapshot.glyphs);
         }
     }
 
