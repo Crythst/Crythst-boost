@@ -83,6 +83,13 @@ public final class BoostConfig {
      */
     public boolean nativeWireGraph = false;
     /**
+     * Explicit opt-in for the experimental wire graph. Without this flag the
+     * graph is forced off even when an older config still says
+     * {@code nativeWireGraph=true}, because the current flush/target path can
+     * leave a simple lever → wire → lamp circuit at power 0.
+     */
+    public boolean allowExperimentalWireGraph = false;
+    /**
      * Skip duplicate redstone-wire target recomputations when no block write
      * happened since the previous computation. Identical state write/order/
      * notification behaviour; only provable no-op recomputations are skipped.
@@ -278,10 +285,28 @@ public final class BoostConfig {
         }
         try (Reader reader = Files.newBufferedReader(path)) {
             BoostConfig loaded = GSON.fromJson(reader, BoostConfig.class);
-            return loaded == null ? new BoostConfig() : loaded;
+            if (loaded == null) {
+                loaded = new BoostConfig();
+            }
+            loaded.applySafety();
+            return loaded;
         } catch (Exception e) {
             CrythstBoost.LOGGER.error("Could not read Crythst Boost config from {}; using defaults", path, e);
             return new BoostConfig();
+        }
+    }
+
+    /**
+     * Forces known-broken experimental features off unless the operator
+     * explicitly opted in. Existing configs that still carry
+     * {@code nativeWireGraph=true} are covered here as well.
+     */
+    private void applySafety() {
+        if (nativeWireGraph && !allowExperimentalWireGraph) {
+            CrythstBoost.LOGGER.warn(
+                    "nativeWireGraph is experimental and can break simple redstone wire circuits; "
+                            + "forcing it off. Set allowExperimentalWireGraph=true to opt in.");
+            nativeWireGraph = false;
         }
     }
 
