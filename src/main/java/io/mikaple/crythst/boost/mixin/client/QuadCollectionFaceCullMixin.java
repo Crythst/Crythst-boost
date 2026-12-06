@@ -1,7 +1,6 @@
 package io.mikaple.crythst.boost.mixin.client;
 
 import io.mikaple.crythst.boost.BoostConfig;
-import it.unimi.dsi.fastutil.ints.IntArrayList;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.resources.model.geometry.QuadCollection;
@@ -17,10 +16,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Removes coincident opposite faces from baked block models.
@@ -29,20 +31,43 @@ import java.util.Map;
  * not cull the faces between adjacent cubes. Every internal face is then still
  * tessellated by the chunk mesher and every block-model feature renderer, which
  * multiplies vertex and overdraw cost. A face is interior when another quad
- * occupies exactly the same four positions with the opposite cull direction, so
- * culling those pairs removes geometry that can never be seen without changing
- * the outside surface.</p>
+ * occupies exactly the same four positions with the opposite facing, so culling
+ * those pairs removes geometry that can never be seen.</p>
  *
- * <p>The result is computed once per {@link QuadCollection} (the shared baked
- * representation behind {@link BlockStateModelPart}) and cached, so it also
- * benefits terrain chunk meshing, which calls {@code getQuads(dir)} on worker
- * threads. Unculled quads and quads whose direction is unknown are left alone.</p>
+ * <p>Crucially, the original {@code unculled}/{@code direction} classification
+ * must be preserved: a face without a JSON {@code cullface} is returned by
+ * {@code getQuads(null)} and is always drawn, while faces with a cullface are
+ * face-culled against neighbours. Re-bucketing by the quad's geometric
+ * direction would move unculled faces (e.g. scaffolding's top-slab underside)
+ * into the neighbour-culled path and make them disappear. This mixin therefore
+ * only filters the existing lists.</p>
  */
 @Mixin(QuadCollection.class)
 public abstract class QuadCollectionFaceCullMixin {
     @Shadow
     @Final
     private List<BakedQuad> all;
+    @Shadow
+    @Final
+    private List<BakedQuad> unculled;
+    @Shadow
+    @Final
+    private List<BakedQuad> north;
+    @Shadow
+    @Final
+    private List<BakedQuad> south;
+    @Shadow
+    @Final
+    private List<BakedQuad> east;
+    @Shadow
+    @Final
+    private List<BakedQuad> west;
+    @Shadow
+    @Final
+    private List<BakedQuad> up;
+    @Shadow
+    @Final
+    private List<BakedQuad> down;
 
     @Unique
     private volatile List<BakedQuad>[] crythstboost$faceCullByDirection;
@@ -93,25 +118,49 @@ public abstract class QuadCollectionFaceCullMixin {
     @SuppressWarnings("unchecked")
     @Unique
     private List<BakedQuad>[] crythstboost$buildFaceCull() {
-        final List<BakedQuad> source = this.all;
-        final int size = source.size();
+        final Set<BakedQuad> removed = crythstboost$interiorQuads();
         final List<BakedQuad>[] byDirection = new List[8];
-        for (int i = 0; i < 8; i++) {
-            byDirection[i] = new ArrayList<>();
-        }
-        if (size < 2) {
-            for (BakedQuad quad : source) {
-                final Direction direction = quad.direction();
-                byDirection[direction == null ? 6 : direction.ordinal()].add(quad);
-            }
-            byDirection[7].addAll(source);
-            return byDirection;
-        }
+        byDirection[0] = filter(down, removed);
+        byDirection[1] = filter(up, removed);
+        byDirection[2] = filter(north, removed);
+        byDirection[3] = filter(south, removed);
+        byDirection[4] = filter(west, removed);
+        byDirection[5] = filter(east, removed);
+        byDirection[6] = filter(unculled, removed);
+        byDirection[7] = filter(all, removed);
+        return byDirection;
+    }
 
-        final boolean[] remove = new boolean[size];
-        final Map<FaceKey, EnumMap<Direction, IntArrayList>> buckets = new HashMap<>();
-        for (int index = 0; index < size; index++) {
-            final BakedQuad quad = source.get(index);
+    private static List<BakedQuad> filter(List<BakedQuad> source, Set<BakedQuad> removed) {
+        if (removed.isEmpty() || source.isEmpty()) {
+            return source;
+        }
+        List<BakedQuad> kept = null;
+        for (int i = 0; i < source.size(); i++) {
+            final BakedQuad quad = source.get(i);
+            if (removed.contains(quad)) {
+                if (kept == null) {
+                    kept = new ArrayList<>(source.size());
+                    kept.addAll(source.subList(0, i));
+                }
+            } else if (kept != null) {
+                kept.add(quad);
+            }
+        }
+        return kept == null ? source : kept;
+    }
+
+    /**
+     * Finds quads that have a coincident partner with the opposite facing.
+     */
+    @Unique
+    private Set<BakedQuad> crythstboost$interiorQuads() {
+        final int size = all.size();
+        if (size < 2) {
+            return Collections.emptySet();
+        }
+        final Map<FaceKey, EnumMap<Direction, List<BakedQuad>>> buckets = new HashMap<>();
+        for (BakedQuad quad : all) {
             final Direction direction = quad.direction();
             if (direction == null) {
                 continue;
@@ -121,38 +170,26 @@ public abstract class QuadCollectionFaceCullMixin {
                 continue;
             }
             buckets.computeIfAbsent(key, ignored -> new EnumMap<>(Direction.class))
-                    .computeIfAbsent(direction, ignored -> new IntArrayList())
-                    .add(index);
+                    .computeIfAbsent(direction, ignored -> new ArrayList<>(2))
+                    .add(quad);
         }
 
-        for (EnumMap<Direction, IntArrayList> bucket : buckets.values()) {
+        Set<BakedQuad> removed = null;
+        for (EnumMap<Direction, List<BakedQuad>> bucket : buckets.values()) {
             for (Direction direction : Direction.values()) {
-                final IntArrayList forward = bucket.get(direction);
-                final IntArrayList backward = bucket.get(direction.getOpposite());
+                final List<BakedQuad> forward = bucket.get(direction);
+                final List<BakedQuad> backward = bucket.get(direction.getOpposite());
                 if (forward == null || backward == null) {
                     continue;
                 }
-                for (int i = 0; i < forward.size(); i++) {
-                    remove[forward.getInt(i)] = true;
+                if (removed == null) {
+                    removed = Collections.newSetFromMap(new IdentityHashMap<>());
                 }
-                for (int i = 0; i < backward.size(); i++) {
-                    remove[backward.getInt(i)] = true;
-                }
+                removed.addAll(forward);
+                removed.addAll(backward);
             }
         }
-
-        final List<BakedQuad> kept = new ArrayList<>(size);
-        for (int index = 0; index < size; index++) {
-            if (remove[index]) {
-                continue;
-            }
-            final BakedQuad quad = source.get(index);
-            kept.add(quad);
-            final Direction direction = quad.direction();
-            byDirection[direction == null ? 6 : direction.ordinal()].add(quad);
-        }
-        byDirection[7].addAll(kept);
-        return byDirection;
+        return removed == null ? Collections.emptySet() : removed;
     }
 
     /** Four quantized quad positions, sorted so winding is ignored. */
