@@ -70,6 +70,13 @@ public final class ClientDisplayGroupBake {
 
     private static final Map<Entity, BakedGroup> CACHE = new WeakHashMap<>();
     private static final Map<Entity, BakedGroup> MEMBER_LOOKUP = new WeakHashMap<>();
+    /**
+     * Cached extracted render states for standalone static block displays.
+     * A display that is not part of a ride tree never enters a baked group, but
+     * its block-model render state is still identical every frame, so the whole
+     * per-frame extraction can be skipped and vanilla submit can reuse it.
+     */
+    private static final Map<Entity, SingleState> SINGLE_STATES = new WeakHashMap<>();
     private static final IdentityHashMap<Entity, DisplayEntityRenderState> STATES =
             new IdentityHashMap<>();
     private static final IdentityHashMap<DisplayEntityRenderState, BakedGroup> MEMBERS =
@@ -117,6 +124,7 @@ public final class ClientDisplayGroupBake {
     public static void clear() {
         CACHE.clear();
         MEMBER_LOOKUP.clear();
+        SINGLE_STATES.clear();
         clearFrame();
     }
 
@@ -124,8 +132,8 @@ public final class ClientDisplayGroupBake {
         if (!(entity instanceof Display) || !(state instanceof DisplayEntityRenderState displayState)) {
             return;
         }
-        // Single displays never bake; baked members already have cached states.
         if (!entity.isVehicle() && !entity.isPassenger()) {
+            rememberSingle(entity, displayState);
             return;
         }
         if (entity.isPassenger()) {
@@ -135,6 +143,51 @@ public final class ClientDisplayGroupBake {
             }
         }
         STATES.put(entity, displayState);
+    }
+
+    /**
+     * Keeps the extracted state of a standalone static block display so later
+     * frames can reuse it instead of re-running the display extractor. The
+     * state is only stored for FIXED, fully-interpolated block displays; any
+     * data update, movement or interpolation invalidates it via {@link #isStatic}.
+     */
+    private static void rememberSingle(Entity entity, DisplayEntityRenderState state) {
+        if (!BoostConfig.get().clientDisplayGroupBake
+                || !(entity instanceof Display.BlockDisplay blockDisplay)
+                || !isFixed(state) || !isStatic(entity, state)) {
+            SINGLE_STATES.remove(entity);
+            return;
+        }
+        var blockRenderState = blockDisplay.blockRenderState();
+        BlockState blockState = blockRenderState != null ? blockRenderState.blockState() : null;
+        if (blockState == null) {
+            SINGLE_STATES.remove(entity);
+            return;
+        }
+        SINGLE_STATES.put(entity, new SingleState(state, state.renderState, blockState,
+                blockDisplay.getYRot(), blockDisplay.getXRot()));
+    }
+
+    private static DisplayEntityRenderState cachedSingle(Entity entity) {
+        if (!BoostConfig.get().clientDisplayGroupBake
+                || !(entity instanceof Display.BlockDisplay blockDisplay)) {
+            return null;
+        }
+        SingleState cached = SINGLE_STATES.get(entity);
+        if (cached == null) {
+            return null;
+        }
+        var blockRenderState = blockDisplay.blockRenderState();
+        BlockState blockState = blockRenderState != null ? blockRenderState.blockState() : null;
+        if (blockState != cached.blockState()
+                || cached.renderState() != blockDisplay.renderState()
+                || cached.yaw() != blockDisplay.getYRot()
+                || cached.pitch() != blockDisplay.getXRot()
+                || !isStatic(blockDisplay, cached.state())) {
+            SINGLE_STATES.remove(entity);
+            return null;
+        }
+        return cached.state();
     }
 
     public static BakedGroup member(DisplayEntityRenderState state) {
@@ -150,6 +203,9 @@ public final class ClientDisplayGroupBake {
      * per-frame extraction. Returns null when the group must be re-extracted.
      */
     public static DisplayEntityRenderState cachedMemberState(Entity entity) {
+        if (!entity.isVehicle() && !entity.isPassenger()) {
+            return cachedSingle(entity);
+        }
         BakedGroup group = MEMBER_LOOKUP.get(entity);
         if (group == null) {
             return null;
@@ -161,9 +217,11 @@ public final class ClientDisplayGroupBake {
     /**
      * Whether this entity is already merged into a valid baked group. Such a
      * member does not need its own visibility check, extraction or submit.
+     * Standalone displays are never merged; they stay visible and submit
+     * normally with a cached extraction state.
      */
     public static boolean isBakedMember(Entity entity) {
-        if (!(entity instanceof Display)) {
+        if (!(entity instanceof Display) || (!entity.isVehicle() && !entity.isPassenger())) {
             return false;
         }
         BakedGroup group = MEMBER_LOOKUP.get(entity);
@@ -1070,6 +1128,11 @@ public final class ClientDisplayGroupBake {
         float yaw = (float) (-state.entityYRot * DEG_TO_RAD);
         float pitch = (float) (state.entityXRot * DEG_TO_RAD);
         return new Quaternionf().rotationYXZ(yaw, pitch, 0.0F);
+    }
+
+    /** A standalone static block display's reusable extraction result. */
+    private record SingleState(DisplayEntityRenderState state, Object renderState,
+                               BlockState blockState, float yaw, float pitch) {
     }
 
     public static final class BakedGroup {
