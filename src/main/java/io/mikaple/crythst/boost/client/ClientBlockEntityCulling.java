@@ -1,15 +1,24 @@
 package io.mikaple.crythst.boost.client;
 
 import io.mikaple.crythst.boost.BoostConfig;
+import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Client-only block entity visibility decisions.
@@ -33,7 +42,54 @@ public final class ClientBlockEntityCulling {
     /** Geometry margin in blocks for the per-entity frustum test. */
     private static final double FRUSTUM_MARGIN = 2.0;
 
+    /**
+     * Whether a block state has any static block-model quads. Block entities
+     * whose block has no static model (chests, shulker boxes, beds, banners…)
+     * are rendered entirely by their block entity renderer, so distance-culling
+     * the renderer would make the whole block disappear. Cache by state.
+     */
+    private static final Reference2ReferenceOpenHashMap<BlockState, Boolean> STATIC_MODELS =
+            new Reference2ReferenceOpenHashMap<>();
+
     private ClientBlockEntityCulling() {
+    }
+
+    /** Drops the static-model cache after a resource reload. */
+    public static void clear() {
+        STATIC_MODELS.clear();
+    }
+
+    private static boolean hasStaticModel(BlockState state) {
+        Boolean cached = STATIC_MODELS.get(state);
+        if (cached != null) {
+            return cached;
+        }
+        boolean renderable = true;
+        try {
+            BlockStateModel model = Minecraft.getInstance().getModelManager()
+                    .getBlockStateModelSet().get(state);
+            List<BlockStateModelPart> parts = new ArrayList<>();
+            model.collectParts(RandomSource.create(42L), parts);
+            renderable = false;
+            outer:
+            for (BlockStateModelPart part : parts) {
+                if (!part.getQuads(null).isEmpty()) {
+                    renderable = true;
+                    break;
+                }
+                for (Direction direction : Direction.values()) {
+                    if (!part.getQuads(direction).isEmpty()) {
+                        renderable = true;
+                        break outer;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // Fail open: never hide a block entity because the model probe failed.
+            renderable = true;
+        }
+        STATIC_MODELS.put(state, renderable);
+        return renderable;
     }
 
     public static boolean shouldCull(BlockEntity blockEntity, Vec3 cameraPos,
@@ -52,7 +108,9 @@ public final class ClientBlockEntityCulling {
                     ? Math.min(maxDistance, config.clientSignMaxDistance)
                     : config.clientSignMaxDistance;
         }
-        if (maxDistance > 0 && cameraPos != null) {
+        if (maxDistance > 0 && cameraPos != null
+                && (globallyRendered
+                || hasStaticModel(blockEntity.getBlockState()))) {
             double dx = blockEntity.getBlockPos().getX() + 0.5 - cameraPos.x;
             double dy = blockEntity.getBlockPos().getY() + 0.5 - cameraPos.y;
             double dz = blockEntity.getBlockPos().getZ() + 0.5 - cameraPos.z;

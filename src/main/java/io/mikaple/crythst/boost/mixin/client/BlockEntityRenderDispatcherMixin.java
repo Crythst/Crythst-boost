@@ -63,5 +63,6 @@ public abstract class BlockEntityRenderDispatcherMixin {
     @Inject(method = "onResourceManagerReload", at = @At("HEAD"))
     private void crythstboost$clearCache(ResourceManager resourceManager, CallbackInfo ci) {
         ClientBlockEntityStateCache.clear();
+        ClientBlockEntityCulling.clear();
     }
 }
