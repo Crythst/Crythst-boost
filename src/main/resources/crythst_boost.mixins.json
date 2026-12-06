@@ -34,6 +34,7 @@
     "client.LevelBlockEntityTickMixin",
     "client.LevelExtractorMixin",
     "client.ModelFeatureRendererGpuMixin",
+    "client.QuadCollectionFaceCullMixin",
     "client.RenderTypeFeatureRendererGroupGpuMixin",
     "client.SignBlockEntityTextCacheMixin",
     "client.StagedVertexBufferAccessor",

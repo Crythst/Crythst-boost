@@ -180,6 +180,14 @@ public final class BoostConfig {
      */
     public boolean clientDisplayModelCache = true;
     /**
+     * Remove coincident opposite faces from baked block models before they are
+     * tessellated. Some modded models are built from many stacked cubes without
+     * culling the faces between them, so the chunk mesher and block-model
+     * feature renderers otherwise emit hidden interior geometry. The pass runs
+     * once per baked model and is cached; it does not change the outer surface.
+     */
+    public boolean clientBlockModelFaceCull = true;
+    /**
      * Experimental: bake static Axiom-style block-display ride trees into one
      * group-local mesh and replay it once per RenderType. Falls back to the
      * vanilla per-entity path for anything unsupported.
