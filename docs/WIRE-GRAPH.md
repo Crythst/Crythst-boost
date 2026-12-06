@@ -80,7 +80,7 @@
 - Rust 内部整数键 map/set 使用 FxHash，避免热路径上的 SipHash 开销；
 - 自动测试：`./gradlew test` + 100 个随机电路 × 8 次逐操作对拍通过；
 - 31×31 红石线 300 tick 压力测试：graph 开启平均约 44.1–45.3 ms/toggle，关闭约 48.0–48.1 ms/toggle（约 -6% 到 -8%）；
-- `nativeWireGraph` 默认开启。
+- `nativeWireGraph` 默认关闭。当前实现仍会在简单 lever→wire→lamp 电路中让导线保持 power 0；在修复 flush/target 通知前不要默认开启。
 
 ## 预期
 

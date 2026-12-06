@@ -74,10 +74,14 @@ public final class BoostConfig {
     /**
      * Persistent incremental wire graph evaluator. It batches wire power
      * calculation in Rust while vanilla still owns support/shape callbacks.
-     * Enabled after the per-operation random parity suite and the 31x31 stress
-     * test showed matching states and a repeatable speedup.
+     *
+     * <p>Experimental. A simple lever → wire → lamp circuit can leave the wire
+     * at power 0 because the flush path does not yet drive the target
+     * notification correctly, so this is opt-in until the graph solver is
+     * fixed. When disabled, the native neighbour engine alone still runs and
+     * redstone behaves like vanilla.</p>
      */
-    public boolean nativeWireGraph = true;
+    public boolean nativeWireGraph = false;
     /**
      * Skip duplicate redstone-wire target recomputations when no block write
      * happened since the previous computation. Identical state write/order/
