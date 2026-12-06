@@ -34,7 +34,6 @@
     "client.LevelBlockEntityTickMixin",
     "client.LevelExtractorMixin",
     "client.ModelFeatureRendererGpuMixin",
-    "client.ParticleGroupTickDistanceMixin",
     "client.QuadCollectionFaceCullMixin",
     "client.QuadParticleGroupFastExtractMixin",
     "client.QuadParticleRenderStateStorageMixin",

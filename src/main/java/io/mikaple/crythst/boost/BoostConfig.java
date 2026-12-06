@@ -204,13 +204,6 @@ public final class BoostConfig {
      * lookup while building the render state. Does not cull or change particles.
      */
     public boolean clientParticleOptimizations = true;
-    /**
-     * Skip ticking particles farther than this many blocks from the camera.
-     * Far particles are not visible at that distance, and their movement and
-     * collision checks are the main CPU cost of particle-heavy scenes. Set 0
-     * to tick every particle (vanilla behaviour).
-     */
-    public int clientParticleTickDistance = 96;
     /** Maximum number of prepared text entries (outline cache uses a quarter). */
     public int clientTextCacheSize = 2048;
     /** Approximate total cached glyph budget across text entries. */
