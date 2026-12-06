@@ -198,6 +198,19 @@ public final class BoostConfig {
 
     /** Cache prepared text layout/glyph lists for repeated text submissions. */
     public boolean clientTextCache = true;
+    /**
+     * Cheap CPU-side particle optimizations: reuse the per-particle facing
+     * quaternion during extraction and cache the last particle-layer storage
+     * lookup while building the render state. Does not cull or change particles.
+     */
+    public boolean clientParticleOptimizations = true;
+    /**
+     * Skip ticking particles farther than this many blocks from the camera.
+     * Far particles are not visible at that distance, and their movement and
+     * collision checks are the main CPU cost of particle-heavy scenes. Set 0
+     * to tick every particle (vanilla behaviour).
+     */
+    public int clientParticleTickDistance = 96;
     /** Maximum number of prepared text entries (outline cache uses a quarter). */
     public int clientTextCacheSize = 2048;
     /** Approximate total cached glyph budget across text entries. */
