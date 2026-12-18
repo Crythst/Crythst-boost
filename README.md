@@ -1,10 +1,10 @@
 # Crythst Boost
 
-**Crythst Boost** 是面向 **Minecraft / Fabric 26.3** 的性能模组：服务端把**方块更新调度层**用 Rust 原生实现，客户端提供方块实体/展示实体/文字/粒子等提取与渲染优化；两边都保留原版行为/渲染回退路径。
+**Crythst Boost** 是面向 **Minecraft / Fabric 26.4.1** 的性能模组：服务端把**方块更新调度层**用 Rust 原生实现，客户端提供方块实体/展示实体/文字/粒子等提取与渲染优化；两边都保留原版行为/渲染回退路径。
 
 - 模组 ID：`crythst_boost`
 - 包名：`io.mikaple.crythst.boost`
-- 运行环境：Java 25、Fabric Loader 0.19.5+、Fabric API 0.161.0+26.3
+- 运行环境：Java 25、Fabric Loader 0.20.1+、Fabric API 0.169.5+26.4.1
 - 平台：Windows / macOS / Linux（x86_64、arm64）、Android（arm64-v8a、armeabi-v7a、x86、x86_64）
 - 许可证：MIT
 
@@ -66,7 +66,7 @@ Gradle 会：
 2. 把 `libcrythst_boost.so` / `.dll` / `.dylib` 放到 `build/generated/native-resources/native/<os>/<arch>/`；
 3. 打包进 mod jar。
 
-产物：`build/libs/crythst-boost-26.3-0.1.0.jar`。
+产物：`build/libs/crythst-boost-26.4.1-0.1.0.jar`。
 
 如果只想编译 Java 侧（例如 CI 已经提供 `native/prebuilt`）：
 
@@ -191,7 +191,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `clientBlockEntityFrustumCulling` | 普通方块实体逐实体视锥剔除（默认开，带 2 格安全边距） |
 | `clientBlockEntityStateCache` | 静态方块实体 render state 缓存（告示牌、旗帜、头颅、花盆、书架等，默认开） |
 | `clientBlockEntityStateCacheMillis` | 缓存最长存活时间，毫秒；数据变更会立即失效（默认 2000） |
-| `clientBlockEntityTypeBatching` | 提交前按方块实体类型分组，改善 renderer/type 局部性；26.3 本身已按 RenderType 合批（默认开） |
+| `clientBlockEntityTypeBatching` | 提交前按方块实体类型分组，改善 renderer/type 局部性；26.4.1 本身已按 RenderType 合批（默认开） |
 | `clientGlobalBlockEntityMaxDistance` | 全局渲染方块实体（信标光束、末地传送门等）距离上限；`0` 保持 vanilla（默认 0） |
 | `clientBlockEntityTickDistance` | 超过该距离不 tick 客户端方块实体；`0` 保持 vanilla（默认 64，信标/潮涌核心/末地折跃门除外） |
 | `clientEntityCulling` | 客户端实体额外距离剔除总开关（默认开；玩家永不剔除） |

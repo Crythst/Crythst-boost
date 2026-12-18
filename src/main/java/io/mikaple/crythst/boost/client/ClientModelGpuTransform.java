@@ -53,6 +53,8 @@ public final class ClientModelGpuTransform {
     private static final Map<StagedVertexBuffer.Draw, Integer> DRAW_VERTEX_COUNTS =
             new IdentityHashMap<>();
     private static final List<ClientGpuRangeTransform.Run> RUNS = new ArrayList<>();
+    /** Identity pose used by the root-local baked-quad fast path. */
+    private static final PoseStack IDENTITY_POSE_STACK = new PoseStack();
 
     private static StagedVertexBuffer.Draw currentDraw;
     private static boolean frameActive;
@@ -220,7 +222,7 @@ public final class ClientModelGpuTransform {
             // The GPU pass applies the pose, so emit root-local vertices. The
             // block-quad fast path skips the identity matrix multiply and the
             // temporary JOML vectors that putBakedQuad allocates per vertex.
-            counting.putBlockBakedQuad(0.0F, 0.0F, 0.0F, quad, instance);
+            counting.putBakedQuad(IDENTITY_POSE_STACK.last(), quad, instance);
         }
         if (counting.count == 0) {
             return;

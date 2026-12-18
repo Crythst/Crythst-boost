@@ -5,9 +5,8 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.device.GpuDevice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormatElement;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
 import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
@@ -18,8 +17,8 @@ import io.mikaple.crythst.boost.CrythstBoost;
 import io.mikaple.crythst.boost.mixin.client.FrontendGpuDeviceAccessor;
 import io.mikaple.crythst.boost.mixin.client.StagedVertexBufferAccessor;
 import io.mikaple.crythst.boost.mixin.client.StagedVertexBufferDrawAccessor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.font.TextRenderable;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -70,7 +69,7 @@ import static org.lwjgl.vulkan.VK10.*;
 /**
  * Experimental GPU transform for GUI/HUD text only.
  *
- * <p>Minecraft 26.3 builds glyph quads on the CPU with the text's pose matrix
+ * <p>Minecraft 26.4.1 builds glyph quads on the CPU with the text's pose matrix
  * already applied. This helper records each {@code GlyphRenderState} build,
  * submits the local-space vertices instead, and after the staged GUI vertex
  * buffer has been uploaded, runs a raw Vulkan compute pass that applies the
@@ -140,9 +139,9 @@ public final class ClientTextGpuTransform {
             renderable.render(pose, buffer, packedLightCoords, flat);
             return;
         }
-        RenderPipeline pipeline = renderable.guiPipeline();
-        if (pipeline != RenderPipelines.GUI_TEXT
-                && pipeline != RenderPipelines.GUI_TEXT_GRAYSCALE) {
+        GuiPipeline pipeline = renderable.guiPipeline();
+        if (pipeline != GuiPipeline.TEXT
+                && pipeline != GuiPipeline.TEXT_GRAYSCALE) {
             renderable.render(pose, buffer, packedLightCoords, flat);
             return;
         }

@@ -15,7 +15,7 @@ import java.util.Map;
 /**
  * Bounded cache for the expensive layout half of text rendering.
  *
- * <p>Minecraft 26.3 re-runs {@code Font.prepareText} for every text submit
+ * <p>Minecraft 26.4.1 re-runs {@code Font.prepareText} for every text submit
  * every frame: style traversal, glyph lookup, glyph renderable creation and
  * bounds measurement. Static HUD lines, chat, signs and name tags often submit
  * the same text and local position across many frames.</p>

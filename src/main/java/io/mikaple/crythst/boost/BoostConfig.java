@@ -148,7 +148,7 @@ public final class BoostConfig {
     public int clientBlockEntityStateCacheMillis = 2000;
     /**
      * Group block entity render states by type before submission. Minecraft's
-     * 26.3 submit pipeline already batches the actual RenderTypes; this only
+     * 26.4.1 submit pipeline already batches the actual RenderTypes; this only
      * improves renderer/type locality during submission.
      */
     public boolean clientBlockEntityTypeBatching = true;

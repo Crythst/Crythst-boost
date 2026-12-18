@@ -1,7 +1,8 @@
 package io.mikaple.crythst.boost;
 
+import net.minecraft.server.permissions.PermissionCheck;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
 import io.mikaple.crythst.boost.nativebridge.NativeBridge;
 import io.mikaple.crythst.boost.nativebridge.NativeEngine;
 import io.mikaple.crythst.boost.nativebridge.NativeStats;
@@ -11,6 +12,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.permissions.Permissions;
 
 import java.util.List;
 
@@ -26,25 +28,25 @@ public final class CrythstBoostCommand {
 
     private static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("crythstboost")
-                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)))
                 .then(Commands.literal("status").executes(context -> status(context.getSource())))
                 .then(Commands.literal("stats").executes(context -> stats(context.getSource())))
                 .then(Commands.literal("selftest").executes(context -> selftest(context.getSource())))
                 .then(Commands.literal("wiretest")
                         .executes(context -> wiretest(context.getSource(), 200))
-                        .then(Commands.argument("cases", IntegerArgumentType.integer(1, 10_000))
+                        .then(Commands.argument("cases", IntegerArgument.integer(1, 10_000))
                                 .executes(context -> wiretest(context.getSource(),
-                                        IntegerArgumentType.getInteger(context, "cases")))))
+                                        IntegerArgument.getInteger(context, "cases")))))
                 .then(Commands.literal("wireworldtest")
                         .executes(context -> wireworldtest(context.getSource(), 50))
-                        .then(Commands.argument("cases", IntegerArgumentType.integer(1, 1_000))
+                        .then(Commands.argument("cases", IntegerArgument.integer(1, 1_000))
                                 .executes(context -> wireworldtest(context.getSource(),
-                                        IntegerArgumentType.getInteger(context, "cases")))))
+                                        IntegerArgument.getInteger(context, "cases")))))
                 .then(Commands.literal("stress")
                         .executes(context -> stress(context.getSource(), 400))
-                        .then(Commands.argument("ticks", IntegerArgumentType.integer(1, 20_000))
+                        .then(Commands.argument("ticks", IntegerArgument.integer(1, 20_000))
                                 .executes(context -> stress(context.getSource(),
-                                        IntegerArgumentType.getInteger(context, "ticks")))))
+                                        IntegerArgument.getInteger(context, "ticks")))))
                 .then(Commands.literal("reload").executes(context -> reload(context.getSource())))
                 .then(Commands.literal("on").executes(context -> toggle(context.getSource(), true)))
                 .then(Commands.literal("off").executes(context -> toggle(context.getSource(), false))));

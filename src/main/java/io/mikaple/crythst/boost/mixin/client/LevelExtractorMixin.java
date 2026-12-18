@@ -34,7 +34,7 @@ import java.util.Set;
 /**
  * Groups block entity states by type before submission.
  *
- * <p>26.3 already groups the actual draw data by RenderType in
+ * <p>26.4.1 already groups the actual draw data by RenderType in
  * {@code SubmitNodeStorage}/{@code RenderTypeFeatureRenderer}; this extra
  * grouping only keeps renderer/type lookups local and leaves the stable order
  * inside one block entity type intact.</p>

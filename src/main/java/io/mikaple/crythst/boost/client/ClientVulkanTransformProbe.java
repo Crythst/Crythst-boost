@@ -51,7 +51,7 @@ import static org.lwjgl.vulkan.VK10.*;
 /**
  * In-game raw-Vulkan integration probe.
  *
- * <p>RenderPearl 26.3 has no compute API, but the Vulkan backend exposes the
+ * <p>RenderPearl 26.4.1 has no compute API, but the Vulkan backend exposes the
  * native device and compute queue. This probe uses those handles with its own
  * command pool and a small SPIR-V compute pipeline. It does not touch
  * Minecraft's command encoder or vertex buffers; it only proves that the
