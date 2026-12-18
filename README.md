@@ -57,10 +57,10 @@ Crythst Boost 把这套调度搬进 Rust：
 需要 Rust stable（本项目验证于 1.95）和 JDK 25：
 
 ```sh
-./gradlew build
+./glasew build
 ```
 
-Gradle 会：
+`./glasew` 与 `./gradlew` 等价，项目内自带 `gradle/glasew/glasew` 二进制。构建会：
 
 1. `cargo build --release -p crythst-boost-jni`；
 2. 把 `libcrythst_boost.so` / `.dll` / `.dylib` 放到 `build/generated/native-resources/native/<os>/<arch>/`；
@@ -71,26 +71,26 @@ Gradle 会：
 如果只想编译 Java 侧（例如 CI 已经提供 `native/prebuilt`）：
 
 ```sh
-./gradlew build -PskipRust=true
+./glasew build -PskipRust=true
 ```
 
 默认产物是 `"environment": "*"`，客户端和专用服务器都会加载。这样单机和客户端集成服务器可以直接测试，专用服务器也能正常使用：
 
 ```sh
-./gradlew build
+./glasew build
 ```
 
 如果只想构建**专用服务器** jar：
 
 ```sh
-./gradlew build -Pmod_environment=server
+./glasew build -Pmod_environment=server
 ```
 
 把 jar 放进对应实例的 `mods/`。连接远程服务器时客户端侧不会生效，远程服务器仍然需要自己安装。
 
 ### 交叉编译 / 全平台
 
-`native/build-targets.sh` 把产物复制到 `native/prebuilt/<os>/<arch>/`，Gradle 会自动收集：
+`native/build-targets.sh` 把产物复制到 `native/prebuilt/<os>/<arch>/`，构建脚本会自动收集：
 
 ```sh
 cd native
@@ -334,4 +334,4 @@ docs/               架构、正确性、Crythst 耦合
 
 ## 许可
 
-MIT。Minecraft 归 Mojang / Microsoft；Fabric 归其贡献者（Apache-2.0）。本项目不包含 Minecraft 或 Fabric 源码。
+MIT；详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
