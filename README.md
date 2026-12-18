@@ -155,6 +155,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
   "clientBlockModelFaceCull": true,
   "clientDisplayGroupBake": true,
   "clientDisplayGroupBakeMinMembers": 2,
+  "clientDisplayGroupGpuBuffers": true,
   "clientTextCache": true,
   "clientParticleOptimizations": true,
   "clientTextCacheSize": 2048,
@@ -207,6 +208,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `clientSignMaxDistance` | 告示牌/悬挂告示牌专用距离上限；`0` 不额外限制（默认 0） |
 | `clientDisplayGroupBake` | 把静止 Axiom 骑乘树中的不透明 FIXED block display 烘焙成组局部网格，每 RenderType 每帧只提交一次；组根仍走 vanilla，已烘焙成员跳过逐实体可见性/提取/提交。默认开 |
 | `clientDisplayGroupBakeMinMembers` | 组至少包含多少个成员才尝试烘焙（默认 2） |
+| `clientDisplayGroupGpuBuffers` | 把烘焙组顶点/索引常驻 GPU buffer，用自定义 entity 兼容管线按组模型矩阵绘制，不再每帧 CPU replay 到 staged vertex buffer；不支持的 RenderType 自动回退 staged 路径。默认开 |
 | `clientDisplayModelCache` | 复用 block display 未变化方块状态的已解析模型（并读取 Fabric `MutableMesh`），避免每帧 `BlockModelResolver.update`；默认开 |
 | `clientBlockModelFaceCull` | 剔除 baked block model 中位置完全重合、朝向相反且两边都带显式 `cullface` 的内部面，缓解大量 cube 堆叠模型；没有 `cullface` 的面永不删除。默认开 |
 | `clientSkipStaticDisplayEntityTicks` | 跳过完全静止的展示实体 tick（无待处理更新、无插值）；默认开，精细模型场景减少每 tick 开销 |

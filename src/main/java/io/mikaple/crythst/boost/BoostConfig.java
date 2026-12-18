@@ -206,6 +206,13 @@ public final class BoostConfig {
     public boolean clientDisplayGroupBake = true;
     /** Minimum number of extracted displays before a group is baked. */
     public int clientDisplayGroupBakeMinMembers = 2;
+    /**
+     * Keep baked display group vertices/indices in persistent GPU buffers and
+     * draw them with a custom entity-compatible pipeline instead of replaying
+     * the mesh into the per-frame staged vertex buffer. Falls back to the CPU
+     * replay path for unsupported render types or when this is disabled.
+     */
+    public boolean clientDisplayGroupGpuBuffers = true;
 
     /** Cache prepared text layout/glyph lists for repeated text submissions. */
     public boolean clientTextCache = true;

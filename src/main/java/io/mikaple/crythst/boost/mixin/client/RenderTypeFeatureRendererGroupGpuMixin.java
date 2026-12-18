@@ -1,6 +1,7 @@
 package io.mikaple.crythst.boost.mixin.client;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.mikaple.crythst.boost.client.ClientDisplayGroupGpuRenderer;
 import io.mikaple.crythst.boost.client.ClientModelGpuTransform;
 import io.mikaple.crythst.boost.client.ClientWorldTextGpuTransform;
 import net.minecraft.client.renderer.StagedVertexBuffer;
@@ -15,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -23,9 +25,24 @@ import java.util.Map;
  * prepared, so text and other feature groups are unaffected.
  */
 @Mixin(targets = "net.minecraft.client.renderer.feature.RenderTypeFeatureRenderer$Group")
-public abstract class RenderTypeFeatureRendererGroupGpuMixin {
+public abstract class RenderTypeFeatureRendererGroupGpuMixin
+        implements RenderTypeFeatureRendererGroupAccess {
     @Shadow
     private StagedVertexBuffer.Draw lastDraw;
+    @Shadow
+    private List<StagedVertexBuffer.Draw> draws;
+    @Shadow
+    private List<PreparedRenderType> drawRenderTypes;
+
+    @Override
+    public List<StagedVertexBuffer.Draw> crythstboost$draws() {
+        return draws;
+    }
+
+    @Override
+    public List<PreparedRenderType> crythstboost$drawRenderTypes() {
+        return drawRenderTypes;
+    }
 
     /**
      * {@code RenderType.prepare()} builds a new {@link PreparedRenderType}
@@ -65,5 +82,8 @@ public abstract class RenderTypeFeatureRendererGroupGpuMixin {
                                          CallbackInfoReturnable<VertexConsumer> cir) {
         ClientModelGpuTransform.setCurrentDraw(this.lastDraw);
         ClientWorldTextGpuTransform.setCurrentDraw(this.lastDraw);
+        Map<RenderType, PreparedRenderType> cache = crythstboost$preparedTypes;
+        ClientDisplayGroupGpuRenderer.setCurrentContext(renderType,
+                cache != null ? cache.get(renderType) : null, this.lastDraw);
     }
 }

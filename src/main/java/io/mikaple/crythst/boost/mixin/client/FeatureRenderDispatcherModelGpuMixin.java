@@ -1,5 +1,6 @@
 package io.mikaple.crythst.boost.mixin.client;
 
+import io.mikaple.crythst.boost.client.ClientDisplayGroupGpuRenderer;
 import io.mikaple.crythst.boost.client.ClientModelGpuTransform;
 import io.mikaple.crythst.boost.client.ClientWorldTextGpuTransform;
 import net.minecraft.client.renderer.SubmitNodeStorage;
@@ -22,6 +23,7 @@ public abstract class FeatureRenderDispatcherModelGpuMixin {
                                          CallbackInfoReturnable<FeatureRenderDispatcher.PreparedFrame> cir) {
         ClientModelGpuTransform.beginFrame();
         ClientWorldTextGpuTransform.beginFrame();
+        ClientDisplayGroupGpuRenderer.beginFrame();
     }
 
     @Inject(method = "prepareFrameWithContext", at = @At("RETURN"))

@@ -1,9 +1,17 @@
 package io.mikaple.crythst.boost.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.pipeline.IndexType;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import io.mikaple.crythst.boost.BoostConfig;
 import io.mikaple.crythst.boost.CrythstBoost;
 import io.mikaple.crythst.boost.mixin.client.DisplayTickStateAccessor;
@@ -36,6 +44,8 @@ import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
 import java.lang.reflect.Field;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -122,10 +132,14 @@ public final class ClientDisplayGroupBake {
     }
 
     public static void clear() {
+        for (BakedGroup group : CACHE.values()) {
+            group.close();
+        }
         CACHE.clear();
         MEMBER_LOOKUP.clear();
         SINGLE_STATES.clear();
         clearFrame();
+        ClientDisplayGroupGpuRenderer.clear();
     }
 
     public static void record(Entity entity, Object state) {
@@ -406,6 +420,7 @@ public final class ClientDisplayGroupBake {
                 if (bake.meshes.isEmpty() || bake.memberList.isEmpty()) {
                     BakedGroup removed = CACHE.remove(rootEntity);
                     if (removed != null) {
+                        removed.close();
                         for (Entity member : removed.memberList) {
                             MEMBER_LOOKUP.remove(member);
                         }
@@ -415,6 +430,7 @@ public final class ClientDisplayGroupBake {
                 }
                 BakedGroup old = CACHE.put(rootEntity, bake);
                 if (old != null) {
+                    old.close();
                     for (Entity member : old.memberList) {
                         MEMBER_LOOKUP.remove(member);
                     }
@@ -1177,12 +1193,33 @@ public final class ClientDisplayGroupBake {
 
         public void submit(SubmitNodeCollector collector, PoseStack poseStack) {
             for (Map.Entry<RenderType, MeshBuilder> entry : meshes.entrySet()) {
-                collector.submitCustomGeometry(poseStack, entry.getKey(), entry.getValue()::replay);
+                collector.submitCustomGeometry(poseStack, entry.getKey(), entry.getValue());
+            }
+        }
+
+        public void close() {
+            for (MeshBuilder mesh : meshes.values()) {
+                mesh.closeGpu();
             }
         }
     }
 
-    private static final class MeshBuilder implements VertexConsumer {
+    public interface BakedGeometryRenderer extends SubmitNodeCollector.CustomGeometryRenderer {
+        boolean crythstboost$preparePersistent(PoseStack.Pose pose);
+    }
+
+    static final class MeshBuilder implements VertexConsumer, BakedGeometryRenderer {
+        private static final java.util.function.Supplier<String> GPU_VERTEX_LABEL =
+                () -> "crythst display group vertices";
+        private static final java.util.function.Supplier<String> GPU_INDEX_LABEL =
+                () -> "crythst display group indices";
+        private GpuBuffer gpuVertexBuffer;
+        private GpuBuffer gpuIndexBuffer;
+        private IndexType gpuIndexType;
+        private int gpuIndexCount;
+        private GpuDevice gpuDevice;
+        private GpuDevice gpuFailedDevice;
+        private boolean loggedGpuFailure;
         private float[] positions = new float[3 * 256];
         private float[] uvs = new float[2 * 256];
         private float[] normals = new float[3 * 256];
@@ -1294,6 +1331,151 @@ public final class ClientDisplayGroupBake {
         @Override
         public VertexConsumer setLineWidth(float width) {
             return this;
+        }
+
+        int vertexCount() {
+            return count;
+        }
+
+        @Override
+        public boolean crythstboost$preparePersistent(PoseStack.Pose pose) {
+            return ClientDisplayGroupGpuRenderer.tryRecord(this, pose);
+        }
+
+        @Override
+        public void render(PoseStack.Pose pose, VertexConsumer buffer) {
+            replay(pose, buffer);
+        }
+
+        boolean hasGpuMesh() {
+            return gpuVertexBuffer != null && !gpuVertexBuffer.isClosed()
+                    && gpuIndexBuffer != null && !gpuIndexBuffer.isClosed();
+        }
+
+        GpuBuffer gpuVertexBuffer() {
+            return gpuVertexBuffer;
+        }
+
+        GpuBuffer gpuIndexBuffer() {
+            return gpuIndexBuffer;
+        }
+
+        IndexType gpuIndexType() {
+            return gpuIndexType;
+        }
+
+        int gpuIndexCount() {
+            return gpuIndexCount;
+        }
+
+        boolean ensureGpuMesh(GpuDevice device) {
+            if (hasGpuMesh() && gpuDevice == device) {
+                return true;
+            }
+            if (gpuFailedDevice == device) {
+                return false;
+            }
+            closeGpuBuffers();
+            gpuDevice = null;
+            if (count == 0 || (count & 3) != 0) {
+                gpuFailedDevice = device;
+                return false;
+            }
+            try {
+                int vertexBytes = count * DefaultVertexFormat.ENTITY.getVertexSize();
+                ByteBuffer vertexCopy;
+                try (ByteBufferBuilder rawBuffer = new ByteBufferBuilder(vertexBytes)) {
+                    BufferBuilder builder = new BufferBuilder(rawBuffer,
+                            PrimitiveTopology.QUADS, DefaultVertexFormat.ENTITY);
+                    for (int i = 0; i < count; i++) {
+                        builder.addVertex(positions[i * 3], positions[i * 3 + 1],
+                                positions[i * 3 + 2], colors[i], uvs[i * 2], uvs[i * 2 + 1],
+                                overlays[i], lights[i], normals[i * 3], normals[i * 3 + 1],
+                                normals[i * 3 + 2]);
+                    }
+                    try (MeshData data = builder.buildOrThrow()) {
+                        ByteBuffer source = data.vertexBuffer();
+                        int size = source.remaining();
+                        if (size != vertexBytes) {
+                            throw new IllegalStateException(
+                                    "Unexpected display group vertex size " + size + " != "
+                                            + vertexBytes);
+                        }
+                        vertexCopy = ByteBuffer.allocateDirect(size).order(ByteOrder.LITTLE_ENDIAN);
+                        vertexCopy.put(source);
+                        vertexCopy.flip();
+                    }
+                }
+
+                int quadCount = count / 4;
+                int indexCount = quadCount * 6;
+                IndexType indexType = IndexType.least(count);
+                ByteBuffer indexCopy = ByteBuffer.allocateDirect(indexCount * indexType.bytes)
+                        .order(ByteOrder.LITTLE_ENDIAN);
+                for (int quad = 0; quad < quadCount; quad++) {
+                    int base = quad * 4;
+                    int[] pattern = {0, 1, 2, 2, 3, 0};
+                    for (int offset : pattern) {
+                        if (indexType == IndexType.SHORT) {
+                            indexCopy.putShort((short) (base + offset));
+                        } else {
+                            indexCopy.putInt(base + offset);
+                        }
+                    }
+                }
+                indexCopy.flip();
+
+                GpuBuffer newVertex = device.createBuffer(GPU_VERTEX_LABEL,
+                        GpuBuffer.USAGE_VERTEX, vertexCopy);
+                GpuBuffer newIndex;
+                try {
+                    newIndex = device.createBuffer(GPU_INDEX_LABEL,
+                            GpuBuffer.USAGE_INDEX, indexCopy);
+                } catch (Throwable t) {
+                    newVertex.close();
+                    throw t;
+                }
+                gpuVertexBuffer = newVertex;
+                gpuIndexBuffer = newIndex;
+                gpuIndexType = indexType;
+                gpuIndexCount = indexCount;
+                gpuDevice = device;
+                return true;
+            } catch (Throwable t) {
+                closeGpuBuffers();
+                gpuDevice = null;
+                gpuFailedDevice = device;
+                if (!loggedGpuFailure) {
+                    loggedGpuFailure = true;
+                    CrythstBoost.LOGGER.warn(
+                            "Could not upload persistent display group mesh; "
+                                    + "using the staged path", t);
+                }
+                return false;
+            }
+        }
+
+        void closeGpu() {
+            closeGpuBuffers();
+            gpuDevice = null;
+            gpuFailedDevice = null;
+        }
+
+        private void closeGpuBuffers() {
+            if (gpuVertexBuffer != null) {
+                try {
+                    gpuVertexBuffer.close();
+                } catch (Throwable ignored) {
+                }
+                gpuVertexBuffer = null;
+            }
+            if (gpuIndexBuffer != null) {
+                try {
+                    gpuIndexBuffer.close();
+                } catch (Throwable ignored) {
+                }
+                gpuIndexBuffer = null;
+            }
         }
 
         public void replay(PoseStack.Pose pose, VertexConsumer buffer) {
