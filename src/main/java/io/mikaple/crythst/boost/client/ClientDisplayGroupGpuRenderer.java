@@ -11,7 +11,7 @@ import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import io.mikaple.crythst.boost.BoostConfig;
 import io.mikaple.crythst.boost.CrythstBoost;
-import io.mikaple.crythst.boost.mixin.client.RenderTypeFeatureRendererGroupAccess;
+import io.mikaple.crythst.boost.client.RenderTypeFeatureRendererGroupAccess;
 import net.minecraft.client.renderer.ShaderDefines;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;

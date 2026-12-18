@@ -2,6 +2,7 @@ package io.mikaple.crythst.boost.mixin.client;
 
 import com.mojang.renderpearl.api.commands.RenderPass;
 import io.mikaple.crythst.boost.client.ClientDisplayGroupGpuRenderer;
+import io.mikaple.crythst.boost.client.RenderTypeFeatureRendererGroupAccess;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.feature.FeatureFrameContext;
 import net.minecraft.client.renderer.feature.RenderTypeFeatureRenderer;

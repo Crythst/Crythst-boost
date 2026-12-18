@@ -1,4 +1,4 @@
-package io.mikaple.crythst.boost.mixin.client;
+package io.mikaple.crythst.boost.client;
 
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;

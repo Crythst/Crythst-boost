@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.mikaple.crythst.boost.client.ClientDisplayGroupGpuRenderer;
 import io.mikaple.crythst.boost.client.ClientModelGpuTransform;
 import io.mikaple.crythst.boost.client.ClientWorldTextGpuTransform;
+import io.mikaple.crythst.boost.client.RenderTypeFeatureRendererGroupAccess;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.client.renderer.rendertype.RenderType;
