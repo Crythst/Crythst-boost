@@ -1468,6 +1468,19 @@ public final class ClientDisplayGroupBake {
         return new Quaternionf().rotationYXZ(yaw, pitch, 0.0F);
     }
 
+    /** Whether this entity anchors an already-valid baked group. */
+    public static boolean isBakedRoot(Entity entity) {
+        if (!(entity instanceof Display)) {
+            return false;
+        }
+        BakedGroup group = CACHE.get(entity);
+        if (group == null) {
+            return false;
+        }
+        refresh(group);
+        return group.valid;
+    }
+
     /** A standalone static block/item display's reusable extraction result. */
     private record SingleState(DisplayEntityRenderState state, Object renderState,
                                BlockState blockState, ItemStack itemStack,

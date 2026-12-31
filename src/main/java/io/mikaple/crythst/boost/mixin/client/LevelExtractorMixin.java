@@ -66,6 +66,10 @@ public abstract class LevelExtractorMixin {
                                                         double camX, double camY, double camZ,
                                                         float partialTick, long someLong,
                                                         CallbackInfoReturnable<Boolean> cir) {
+        if (ClientDisplayGroupBake.isBakedRoot(entity)) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (ClientDisplayGroupBake.isBakedMember(entity)) {
             cir.setReturnValue(false);
         }
