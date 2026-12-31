@@ -206,7 +206,7 @@ GitHub Actions 工作流 `.github/workflows/build.yml` 会构建全部桌面/And
 | `clientTextCacheGlyphBudget` | 文本缓存总 glyph 预算，运行时钳制到 1..1000000；用于限制缓存内存（默认 32768） |
 | `clientNameTagMaxDistance` | 实验：跳过该距离外的实体 name tag 提交，单位方块；玩家永不剔除，`0` 保持 vanilla（默认 48） |
 | `clientSignMaxDistance` | 告示牌/悬挂告示牌专用距离上限；`0` 不额外限制（默认 0） |
-| `clientDisplayGroupBake` | 把静止 Axiom 骑乘树中的不透明 FIXED block display 烘焙成组局部网格，每 RenderType 每帧只提交一次；组根仍走 vanilla，已烘焙成员跳过逐实体可见性/提取/提交。默认开 |
+| `clientDisplayGroupBake` | 把静止 Axiom 骑乘树中的 FIXED block display 烘焙成组局部网格，包括头颅 special model（Skull/PlayerHead 模型缓存后按成员局部矩阵烘焙），每 RenderType 每帧只提交一次；组根仍走 vanilla，已烘焙成员跳过逐实体可见性/提取/提交。默认开 |
 | `clientDisplayGroupBakeMinMembers` | 组至少包含多少个成员才尝试烘焙（默认 2） |
 | `clientDisplayGroupGpuBuffers` | 把烘焙组顶点/索引常驻 GPU buffer，用自定义 entity 兼容管线按组模型矩阵绘制，不再每帧 CPU replay 到 staged vertex buffer；不支持的 RenderType 自动回退 staged 路径。默认开 |
 | `clientDisplayModelCache` | 复用 block display 未变化方块状态的已解析模型（并读取 Fabric `MutableMesh`），避免每帧 `BlockModelResolver.update`；默认开 |

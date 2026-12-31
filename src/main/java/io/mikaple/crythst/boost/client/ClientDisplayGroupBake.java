@@ -69,7 +69,8 @@ import java.util.WeakHashMap;
  *   <li>members are static (no pending update/interpolation);</li>
  *   <li>members share the root position (Axiom snaps them there);</li>
  *   <li>the render type is an opaque {@code ENTITY} block/item sheet;</li>
- *   <li>no special model renderer.</li>
+ *   <li>skull/player-head special models are captured through a cached
+ *       model template and baked as ordinary head geometry.</li>
  * </ul>
  *
  * <p>Unsupported members and groups keep the vanilla per-entity path.</p>
@@ -87,6 +88,8 @@ public final class ClientDisplayGroupBake {
      * per-frame extraction can be skipped and vanilla submit can reuse it.
      */
     private static final Map<Entity, SingleState> SINGLE_STATES = new WeakHashMap<>();
+    /** Resolved block-display models shared by every member using a state. */
+    private static final Map<BlockState, ResolvedModel> RESOLVED_MODELS = new WeakHashMap<>();
     private static final IdentityHashMap<Entity, DisplayEntityRenderState> STATES =
             new IdentityHashMap<>();
     private static final IdentityHashMap<DisplayEntityRenderState, BakedGroup> MEMBERS =
@@ -138,7 +141,9 @@ public final class ClientDisplayGroupBake {
         CACHE.clear();
         MEMBER_LOOKUP.clear();
         SINGLE_STATES.clear();
+        RESOLVED_MODELS.clear();
         clearFrame();
+        ClientHeadModelCache.clear();
         ClientDisplayGroupGpuRenderer.clear();
     }
 
@@ -829,12 +834,17 @@ public final class ClientDisplayGroupBake {
                                  RenderType renderType,
                                  Matrix4fc transformation, IntList tintLayers,
                                  SpecialModelRenderer<?> specialRenderer,
+                                 Matrix4fc specialRendererTransformation,
                                  int blockLightCoords) {
     }
 
     private static ResolvedModel resolve(BlockState blockState) {
         if (blockState == null || blockState.isAir()) {
             return null;
+        }
+        ResolvedModel cached = RESOLVED_MODELS.get(blockState);
+        if (cached != null) {
+            return cached;
         }
         try {
             BlockModelRenderState resolved = new BlockModelRenderState();
@@ -866,10 +876,14 @@ public final class ClientDisplayGroupBake {
                         snapshot.crythstboost$renderType(),
                         snapshot.crythstboost$specialRenderer() != null);
             }
-            return new ResolvedModel(parts, mesh, snapshot.crythstboost$renderType(),
+            ResolvedModel result = new ResolvedModel(parts, mesh,
+                    snapshot.crythstboost$renderType(),
                     snapshot.crythstboost$transformation(), snapshot.crythstboost$tintLayers(),
                     snapshot.crythstboost$specialRenderer(),
+                    snapshot.crythstboost$specialRendererTransformation(),
                     snapshot.crythstboost$blockLightCoords());
+            RESOLVED_MODELS.put(blockState, result);
+            return result;
         } catch (Throwable t) {
             if (!loggedResolveFailure) {
                 loggedResolveFailure = true;
@@ -918,26 +932,40 @@ public final class ClientDisplayGroupBake {
                 skips.merge("resolve-null", 1, Integer::sum);
                 continue;
             }
-            if (resolved.renderType == null || resolved.renderType.hasBlending()) {
-                skips.merge("render-type-null-or-blended", 1, Integer::sum);
-                continue;
-            }
-            if (!resolved.renderType.format().equals(DefaultVertexFormat.ENTITY)) {
-                skips.merge("render-type-not-entity", 1, Integer::sum);
-                continue;
-            }
-            if (resolved.specialRenderer != null) {
-                skips.merge("special-renderer", 1, Integer::sum);
-                continue;
+            boolean special = resolved.specialRenderer != null;
+            ClientHeadModelCache.Template headTemplate = null;
+            RenderType renderType;
+            Matrix4fc modelTransformation;
+            if (special) {
+                if (!ClientHeadModelCache.isSupported(resolved.specialRenderer)) {
+                    skips.merge("special-renderer", 1, Integer::sum);
+                    continue;
+                }
+                headTemplate = ClientHeadModelCache.get(resolved.specialRenderer);
+                if (headTemplate == null || !headTemplate.isBakeable()) {
+                    skips.merge("special-renderer-unsupported", 1, Integer::sum);
+                    continue;
+                }
+                renderType = headTemplate.renderType();
+                modelTransformation = resolved.specialRendererTransformation;
+            } else {
+                if (resolved.renderType == null || resolved.renderType.hasBlending()) {
+                    skips.merge("render-type-null-or-blended", 1, Integer::sum);
+                    continue;
+                }
+                if (!resolved.renderType.format().equals(DefaultVertexFormat.ENTITY)) {
+                    skips.merge("render-type-not-entity", 1, Integer::sum);
+                    continue;
+                }
+                renderType = resolved.renderType;
+                modelTransformation = resolved.transformation;
             }
             boolean hasMesh = resolved.mesh != null && resolved.mesh.size() > 0;
             boolean hasParts = resolved.parts != null && !resolved.parts.isEmpty();
-            if (!hasMesh && !hasParts) {
+            if (!special && !hasMesh && !hasParts) {
                 skips.merge("empty-geometry", 1, Integer::sum);
                 continue;
             }
-            List<BlockStateModelPart> parts = resolved.parts;
-            RenderType renderType = resolved.renderType;
 
             Matrix4f local = new Matrix4f(inverseRoot);
             // Axiom usually snaps members to the root, but some groups keep
@@ -949,8 +977,8 @@ public final class ClientDisplayGroupBake {
             var transformation = state.renderState.transformation()
                     .get(state.interpolationProgress);
             local.mul(transformation.getMatrix());
-            if (resolved.transformation != null) {
-                local.mul(resolved.transformation);
+            if (modelTransformation != null) {
+                local.mul(modelTransformation);
             }
 
             int light = LightCoordsUtil.max(state.lightCoords, resolved.blockLightCoords);
@@ -960,11 +988,14 @@ public final class ClientDisplayGroupBake {
             MeshBuilder meshBuilder = meshes.computeIfAbsent(renderType, ignored -> new MeshBuilder());
             pose.setIdentity();
             pose.mulPose(local);
-            if (hasMesh) {
+            if (special) {
+                headTemplate.render(meshBuilder, pose, light);
+            } else if (hasMesh) {
                 int submitLight = light;
                 resolved.mesh.forEach(quad ->
                         addMeshQuad(meshBuilder, pose, quad, tints, submitLight));
             } else {
+                List<BlockStateModelPart> parts = resolved.parts;
                 for (BlockStateModelPart part : parts) {
                     for (Direction direction : DIRECTIONS) {
                         for (BakedQuad quad : part.getQuads(direction)) {
@@ -1096,6 +1127,16 @@ public final class ClientDisplayGroupBake {
                     for (int i = 0; i < 16; i++) {
                         hash = hash * 31L + Float.floatToIntBits(matrix.get(i % 4, i / 4));
                     }
+                }
+                matrix = snapshot.crythstboost$specialRendererTransformation();
+                if (matrix != null) {
+                    for (int i = 0; i < 16; i++) {
+                        hash = hash * 31L + Float.floatToIntBits(matrix.get(i % 4, i / 4));
+                    }
+                }
+                if (snapshot.crythstboost$specialRenderer() != null) {
+                    hash = hash * 31L + System.identityHashCode(
+                            snapshot.crythstboost$specialRenderer());
                 }
             }
         }
