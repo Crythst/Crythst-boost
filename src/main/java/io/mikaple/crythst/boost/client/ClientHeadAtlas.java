@@ -90,11 +90,39 @@ public final class ClientHeadAtlas {
         PENDING.clear();
     }
 
-    /** Invalidates tile assignments; the next bake copies its skins again. */
+    /** Invalidates tiles and GPU resources; the next bake rebuilds the atlas. */
     public static void reset() {
         TILES.clear();
         PENDING.clear();
         nextTile = 0;
+        if (!initialized) {
+            return;
+        }
+        try {
+            Minecraft.getInstance().getTextureManager().release(ATLAS_ID);
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (view != null) {
+                view.close();
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (texture != null) {
+                texture.close();
+            }
+        } catch (Throwable ignored) {
+        }
+        view = null;
+        texture = null;
+        sampler = null;
+        renderType = null;
+        pipeline = null;
+        compiledPipeline = null;
+        device = null;
+        initialized = false;
+        disabled = false;
     }
 
     public static boolean isInitialized() {
