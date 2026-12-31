@@ -345,7 +345,8 @@ public final class ClientHeadAtlas {
 
         @Override
         public VertexConsumer addVertex(float x, float y, float z) {
-            return delegate.addVertex(x, y, z);
+            delegate.addVertex(x, y, z);
+            return this;
         }
 
         @Override
