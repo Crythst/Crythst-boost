@@ -331,11 +331,6 @@ public final class ClientDisplayGroupBake {
 
     private static long rootVersion(Entity root) {
         long hash = System.identityHashCode(root);
-        if (root instanceof Display display) {
-            hash = hash * 31L + System.identityHashCode(display.renderState());
-            hash = hash * 31L + Float.floatToIntBits(display.getYRot());
-            hash = hash * 31L + Float.floatToIntBits(display.getXRot());
-        }
         hash = hash * 31L + root.getPassengers().size();
         return hash;
     }
@@ -455,10 +450,6 @@ public final class ClientDisplayGroupBake {
                 continue;
             }
 
-            if (!isStatic(rootEntity, rootState)) {
-                reject(reasons, "root-not-static");
-                continue;
-            }
             List<Map.Entry<Entity, DisplayEntityRenderState>> entries = group.getValue();
             if (entries.size() < config.clientDisplayGroupBakeMinMembers) {
                 reject(reasons, "too-small");
@@ -1221,7 +1212,10 @@ public final class ClientDisplayGroupBake {
 
     private static long dataVersion(Entity root, List<Entity> members) {
         long hash = 0x9E3779B97F4A7C15L;
-        hash = hash * 31L + entityHash(root);
+        // The root is only the group anchor; its own render state, rotation
+        // and transformation are rendered by vanilla and do not affect the
+        // baked member mesh. Do not invalidate the group when they animate.
+        hash = hash * 31L + System.identityHashCode(root);
         for (Entity member : members) {
             hash = hash * 31L + entityHash(member);
         }
