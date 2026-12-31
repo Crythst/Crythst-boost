@@ -12,6 +12,7 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import io.mikaple.crythst.boost.BoostConfig;
 import io.mikaple.crythst.boost.CrythstBoost;
 import io.mikaple.crythst.boost.mixin.client.DisplayTickStateAccessor;
@@ -31,14 +32,18 @@ import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.special.SpecialModelRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -148,6 +153,7 @@ public final class ClientDisplayGroupBake {
         RESOLVED_MODELS.clear();
         clearFrame();
         ClientHeadModelCache.clear();
+        ClientHeadAtlas.reset();
         ClientDisplayGroupGpuRenderer.clear();
     }
 
@@ -174,6 +180,26 @@ public final class ClientDisplayGroupBake {
      * state is only stored for FIXED, fully-interpolated block displays; any
      * data update, movement or interpolation invalidates it via {@link #isStatic}.
      */
+    private static boolean isItemSkinReady(Entity entity) {
+        if (!(entity instanceof Display.ItemDisplay itemDisplay)) {
+            return true;
+        }
+        var itemRenderState = itemDisplay.itemRenderState();
+        if (itemRenderState == null) {
+            return false;
+        }
+        ItemStack stack = itemRenderState.itemStack();
+        ResolvableProfile profile = stack.get(DataComponents.PROFILE);
+        if (profile == null) {
+            return true;
+        }
+        try {
+            return Minecraft.getInstance().playerSkinRenderCache().lookup(profile).isDone();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
     private static void rememberSingle(Entity entity, DisplayEntityRenderState state) {
         if (!BoostConfig.get().clientDisplayGroupBake
                 || !(entity instanceof Display.BlockDisplay
@@ -196,6 +222,7 @@ public final class ClientDisplayGroupBake {
             Display.ItemDisplay itemDisplay = (Display.ItemDisplay) entity;
             var itemRenderState = itemDisplay.itemRenderState();
             if (itemRenderState == null
+                    || !isItemSkinReady(entity)
                     || !(state instanceof ItemDisplayEntityRenderState itemState)
                     || itemState.item.isAnimated()) {
                 SINGLE_STATES.remove(entity);
@@ -940,6 +967,9 @@ public final class ClientDisplayGroupBake {
         instance.setOverlayCoords(OverlayTexture.NO_OVERLAY);
         PoseStack.Pose pose = new PoseStack.Pose();
         Map<String, Integer> skips = new HashMap<>();
+        ClientHeadAtlas.beginBatch();
+        boolean usedAtlas = false;
+        boolean pendingSkin = false;
         int[] totals = treeCounts(collectTree(rootEntity));
         int totalDisplays = totals[0];
         int totalBlocks = totals[1];
@@ -1007,6 +1037,11 @@ public final class ClientDisplayGroupBake {
                     && itemState.item != null && !itemState.item.isEmpty()
                     && !itemState.item.isAnimated()) {
                 itemDisplay = true;
+                if (!isItemSkinReady(entity)) {
+                    pendingSkin = true;
+                    skips.merge("item-skin-loading", 1, Integer::sum);
+                    continue;
+                }
                 headTemplate = ClientHeadModelCache.captureItem(itemState.item);
                 if (headTemplate == null || !headTemplate.isBakeable()) {
                     skips.merge("item-display-not-bakeable", 1, Integer::sum);
@@ -1016,6 +1051,25 @@ public final class ClientDisplayGroupBake {
             } else {
                 skips.merge("missing-state", 1, Integer::sum);
                 continue;
+            }
+            ClientHeadAtlas.Tile atlasTile = null;
+            if ((special || itemDisplay) && headTemplate != null) {
+                Identifier sourceTexture = headTemplate.sourceTexture();
+                if (sourceTexture != null && ClientHeadAtlas.isUsable()) {
+                    try {
+                        TextureHandle sourceHandle = Minecraft.getInstance()
+                                .getTextureManager().getTexture(sourceTexture);
+                        GpuTextureView sourceView = sourceHandle.textureView();
+                        atlasTile = ClientHeadAtlas.tileFor(sourceView,
+                                sourceHandle.sampler(), sourceTexture);
+                        if (atlasTile != null) {
+                            usedAtlas = true;
+                            renderType = ClientHeadAtlas.renderType();
+                        }
+                    } catch (Throwable t) {
+                        atlasTile = null;
+                    }
+                }
             }
             boolean hasMesh = resolved != null && resolved.mesh != null
                     && resolved.mesh.size() > 0;
@@ -1052,7 +1106,11 @@ public final class ClientDisplayGroupBake {
             pose.setIdentity();
             pose.mulPose(local);
             if (special || itemDisplay) {
-                headTemplate.render(meshBuilder, pose, light);
+                if (atlasTile != null) {
+                    headTemplate.render(ClientHeadAtlas.wrap(meshBuilder, atlasTile), pose, light);
+                } else {
+                    headTemplate.render(meshBuilder, pose, light);
+                }
             } else if (hasMesh) {
                 int submitLight = light;
                 resolved.mesh.forEach(quad ->
@@ -1075,6 +1133,18 @@ public final class ClientDisplayGroupBake {
             memberStates.put(entity, state);
         }
 
+        if (usedAtlas && !ClientHeadAtlas.finishBatch()) {
+            meshes.clear();
+            memberList.clear();
+            bakedMembers.clear();
+            memberStates.clear();
+        }
+        if (pendingSkin) {
+            meshes.clear();
+            memberList.clear();
+            bakedMembers.clear();
+            memberStates.clear();
+        }
         long dataVersion = dataVersion(rootEntity, memberList);
         if (meshes.isEmpty() && !loggedNoEligibleDetail && entries.size() >= 8) {
             loggedNoEligibleDetail = true;

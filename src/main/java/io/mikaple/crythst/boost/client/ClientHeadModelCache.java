@@ -25,12 +25,14 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.UvMapping;
 import net.minecraft.client.resources.model.geometry.ItemQuads;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Quaternionf;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -110,6 +112,39 @@ public final class ClientHeadModelCache {
         }
     }
 
+    private static Field renderTypeStateField;
+    private static Field renderSetupTexturesField;
+    private static Field textureBindingLocationField;
+
+    private static Identifier findSampler0(RenderType renderType) {
+        try {
+            if (renderTypeStateField == null) {
+                renderTypeStateField = RenderType.class.getDeclaredField("state");
+                renderTypeStateField.setAccessible(true);
+                Object setup = renderTypeStateField.get(renderType);
+                renderSetupTexturesField = setup.getClass().getDeclaredField("textures");
+                renderSetupTexturesField.setAccessible(true);
+            }
+            Object setup = renderTypeStateField.get(renderType);
+            Object textures = renderSetupTexturesField.get(setup);
+            if (!(textures instanceof java.util.Map<?, ?> map)) {
+                return null;
+            }
+            Object binding = map.get("Sampler0");
+            if (binding == null) {
+                return null;
+            }
+            if (textureBindingLocationField == null) {
+                textureBindingLocationField = binding.getClass().getDeclaredField("location");
+                textureBindingLocationField.setAccessible(true);
+            }
+            Object location = textureBindingLocationField.get(binding);
+            return location instanceof Identifier id ? id : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private static final class CapturedModel {
         private final Model<?> model;
         private final Object state;
@@ -135,6 +170,7 @@ public final class ClientHeadModelCache {
     public static final class Template {
         private final List<CapturedModel> models;
         private final RenderType renderType;
+        private final Identifier sourceTexture;
         private final boolean bakeable;
 
         private Template(List<CapturedModel> models) {
@@ -158,6 +194,9 @@ public final class ClientHeadModelCache {
                 }
             }
             this.renderType = valid ? first : null;
+            this.sourceTexture = this.renderType != null && this.renderType.hasBlending()
+                    ? findSampler0(this.renderType)
+                    : null;
             this.bakeable = valid;
         }
 
@@ -169,9 +208,13 @@ public final class ClientHeadModelCache {
             return renderType;
         }
 
+        /** Player-head skins are translucent; cutout mob skulls return null. */
+        public Identifier sourceTexture() {
+            return sourceTexture;
+        }
+
         @SuppressWarnings({"rawtypes", "unchecked"})
-        public void render(ClientDisplayGroupBake.MeshBuilder target,
-                           PoseStack.Pose groupPose, int lightCoords) {
+        public void render(VertexConsumer target, PoseStack.Pose groupPose, int lightCoords) {
             for (CapturedModel captured : models) {
                 PoseStack stack = new PoseStack();
                 stack.last().set(groupPose);
