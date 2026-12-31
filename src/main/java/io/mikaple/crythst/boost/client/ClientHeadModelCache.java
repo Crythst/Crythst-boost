@@ -89,6 +89,27 @@ public final class ClientHeadModelCache {
         }
     }
 
+    /**
+     * Captures an item-stack stack submission (for example a player-head item
+     * displayed by an {@code item_display}) into a reusable model template.
+     * Only submissions consisting solely of model render calls are accepted;
+     * ordinary item quads fall back to the vanilla item path.
+     */
+    public static Template captureItem(ItemStackRenderState item) {
+        try {
+            CaptureCollector collector = new CaptureCollector();
+            PoseStack stack = new PoseStack();
+            item.submit(stack, collector, 0, OverlayTexture.NO_OVERLAY, 0);
+            if (collector.unsupported || collector.models.isEmpty()) {
+                return null;
+            }
+            return new Template(List.copyOf(collector.models));
+        } catch (Throwable t) {
+            CrythstBoost.LOGGER.warn("Could not capture display item head model", t);
+            return null;
+        }
+    }
+
     private static final class CapturedModel {
         private final Model<?> model;
         private final Object state;
@@ -169,6 +190,7 @@ public final class ClientHeadModelCache {
     /** Minimal collector that records only model submissions. */
     private static final class CaptureCollector implements SubmitNodeCollector {
         private final List<CapturedModel> models = new ArrayList<>();
+        private boolean unsupported;
 
         @Override
         public OrderedSubmitNodeCollector order(int order) {
@@ -226,24 +248,28 @@ public final class ClientHeadModelCache {
         @Override
         public void submitMovingBlock(PoseStack poseStack, MovingBlockRenderState state,
                                       int outlineColor) {
+            unsupported = true;
         }
 
         @Override
         public void submitBlockModel(PoseStack poseStack, RenderType renderType,
                                      List<BlockStateModelPart> parts, int[] tintLayers,
                                      int lightCoords, int overlayCoords, int color) {
+            unsupported = true;
         }
 
         @Override
         public void submitBreakingBlockModel(PoseStack poseStack,
                                              List<BlockStateModelPart> parts,
                                              int progress, boolean faceCulling) {
+            unsupported = true;
         }
 
         @Override
         public void submitShapeOutline(PoseStack poseStack, VoxelShape shape,
                                        RenderType renderType, int color, float width,
                                        boolean depthWrite) {
+            unsupported = true;
         }
 
         @Override
@@ -251,11 +277,13 @@ public final class ClientHeadModelCache {
                                int lightCoords, int overlayCoords, int color,
                                int[] tintLayers, ItemQuads quads,
                                ItemStackRenderState.FoilType foilType) {
+            unsupported = true;
         }
 
         @Override
         public void submitCustomGeometry(PoseStack poseStack, RenderType renderType,
                                          CustomGeometryRenderer renderer) {
+            unsupported = true;
         }
 
         @Override

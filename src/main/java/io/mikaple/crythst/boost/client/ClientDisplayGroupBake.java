@@ -26,6 +26,8 @@ import net.minecraft.client.renderer.block.model.BlockModel;
 import net.minecraft.client.renderer.entity.DisplayRenderer;
 import net.minecraft.client.renderer.entity.state.BlockDisplayEntityRenderState;
 import net.minecraft.client.renderer.entity.state.DisplayEntityRenderState;
+import net.minecraft.client.renderer.entity.state.ItemDisplayEntityRenderState;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.special.SpecialModelRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -35,6 +37,8 @@ import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -172,37 +176,67 @@ public final class ClientDisplayGroupBake {
      */
     private static void rememberSingle(Entity entity, DisplayEntityRenderState state) {
         if (!BoostConfig.get().clientDisplayGroupBake
-                || !(entity instanceof Display.BlockDisplay blockDisplay)
+                || !(entity instanceof Display.BlockDisplay
+                        || entity instanceof Display.ItemDisplay)
                 || !isFixed(state) || !isStatic(entity, state)) {
             SINGLE_STATES.remove(entity);
             return;
         }
-        var blockRenderState = blockDisplay.blockRenderState();
-        BlockState blockState = blockRenderState != null ? blockRenderState.blockState() : null;
-        if (blockState == null) {
-            SINGLE_STATES.remove(entity);
-            return;
+        BlockState blockState = null;
+        ItemStack itemStack = null;
+        ItemDisplayContext itemTransform = null;
+        if (entity instanceof Display.BlockDisplay blockDisplay) {
+            var blockRenderState = blockDisplay.blockRenderState();
+            blockState = blockRenderState != null ? blockRenderState.blockState() : null;
+            if (blockState == null) {
+                SINGLE_STATES.remove(entity);
+                return;
+            }
+        } else {
+            Display.ItemDisplay itemDisplay = (Display.ItemDisplay) entity;
+            var itemRenderState = itemDisplay.itemRenderState();
+            if (itemRenderState == null
+                    || !(state instanceof ItemDisplayEntityRenderState itemState)
+                    || itemState.item.isAnimated()) {
+                SINGLE_STATES.remove(entity);
+                return;
+            }
+            itemStack = itemRenderState.itemStack().copy();
+            itemTransform = itemRenderState.itemTransform();
         }
         SINGLE_STATES.put(entity, new SingleState(state, state.renderState, blockState,
-                blockDisplay.getYRot(), blockDisplay.getXRot()));
+                itemStack, itemTransform, entity.getYRot(), entity.getXRot()));
     }
 
     private static DisplayEntityRenderState cachedSingle(Entity entity) {
         if (!BoostConfig.get().clientDisplayGroupBake
-                || !(entity instanceof Display.BlockDisplay blockDisplay)) {
+                || !(entity instanceof Display.BlockDisplay
+                        || entity instanceof Display.ItemDisplay)) {
             return null;
         }
         SingleState cached = SINGLE_STATES.get(entity);
         if (cached == null) {
             return null;
         }
-        var blockRenderState = blockDisplay.blockRenderState();
-        BlockState blockState = blockRenderState != null ? blockRenderState.blockState() : null;
-        if (blockState != cached.blockState()
-                || cached.renderState() != blockDisplay.renderState()
-                || cached.yaw() != blockDisplay.getYRot()
-                || cached.pitch() != blockDisplay.getXRot()
-                || !isStatic(blockDisplay, cached.state())) {
+        boolean sameData;
+        if (entity instanceof Display.BlockDisplay blockDisplay) {
+            var blockRenderState = blockDisplay.blockRenderState();
+            BlockState blockState = blockRenderState != null ? blockRenderState.blockState() : null;
+            sameData = cached.blockState() == blockState;
+        } else {
+            Display.ItemDisplay itemDisplay = (Display.ItemDisplay) entity;
+            var itemRenderState = itemDisplay.itemRenderState();
+            sameData = itemRenderState != null
+                    && cached.itemTransform() == itemRenderState.itemTransform()
+                    && cached.itemStack() != null
+                    && ItemStack.matches(cached.itemStack(), itemRenderState.itemStack());
+        }
+        Display display = (Display) entity;
+        if (!sameData
+                || cached.renderState() != display.renderState()
+                || cached.yaw() != display.getYRot()
+                || cached.pitch() != display.getXRot()
+                || !isStatic(display, cached.state())) {
             SINGLE_STATES.remove(entity);
             return null;
         }
@@ -912,8 +946,9 @@ public final class ClientDisplayGroupBake {
 
         for (Map.Entry<Entity, DisplayEntityRenderState> entry : entries) {
             Entity entity = entry.getKey();
-            if (entity == rootEntity || !(entity instanceof Display.BlockDisplay)) {
-                skips.merge("not-block-display", 1, Integer::sum);
+            if (entity == rootEntity || !(entity instanceof Display.BlockDisplay
+                    || entity instanceof Display.ItemDisplay)) {
+                skips.merge("not-bakable-display", 1, Integer::sum);
                 continue;
             }
             DisplayEntityRenderState state = entry.getValue();
@@ -921,48 +956,72 @@ public final class ClientDisplayGroupBake {
                 skips.merge("not-fixed-or-not-static", 1, Integer::sum);
                 continue;
             }
-            if (!(entity instanceof Display.BlockDisplay blockDisplay) || state.renderState == null) {
+            if (state.renderState == null) {
                 skips.merge("missing-state", 1, Integer::sum);
                 continue;
             }
-            var blockRenderState = blockDisplay.blockRenderState();
-            ResolvedModel resolved = resolve(blockRenderState != null
-                    ? blockRenderState.blockState() : null);
-            if (resolved == null) {
-                skips.merge("resolve-null", 1, Integer::sum);
-                continue;
-            }
-            boolean special = resolved.specialRenderer != null;
+
+            ResolvedModel resolved = null;
+            boolean special = false;
+            boolean itemDisplay = false;
             ClientHeadModelCache.Template headTemplate = null;
             RenderType renderType;
-            Matrix4fc modelTransformation;
-            if (special) {
-                if (!ClientHeadModelCache.isSupported(resolved.specialRenderer)) {
-                    skips.merge("special-renderer", 1, Integer::sum);
+            Matrix4fc modelTransformation = null;
+            int baseLightCoords = state.lightCoords;
+            if (entity instanceof Display.BlockDisplay blockDisplay) {
+                var blockRenderState = blockDisplay.blockRenderState();
+                resolved = resolve(blockRenderState != null
+                        ? blockRenderState.blockState() : null);
+                if (resolved == null) {
+                    skips.merge("resolve-null", 1, Integer::sum);
                     continue;
                 }
-                headTemplate = ClientHeadModelCache.get(resolved.specialRenderer);
+                special = resolved.specialRenderer != null;
+                baseLightCoords = LightCoordsUtil.max(state.lightCoords,
+                        resolved.blockLightCoords);
+                if (special) {
+                    if (!ClientHeadModelCache.isSupported(resolved.specialRenderer)) {
+                        skips.merge("special-renderer", 1, Integer::sum);
+                        continue;
+                    }
+                    headTemplate = ClientHeadModelCache.get(resolved.specialRenderer);
+                    if (headTemplate == null || !headTemplate.isBakeable()) {
+                        skips.merge("special-renderer-unsupported", 1, Integer::sum);
+                        continue;
+                    }
+                    renderType = headTemplate.renderType();
+                    modelTransformation = resolved.specialRendererTransformation;
+                } else {
+                    if (resolved.renderType == null || resolved.renderType.hasBlending()) {
+                        skips.merge("render-type-null-or-blended", 1, Integer::sum);
+                        continue;
+                    }
+                    if (!resolved.renderType.format().equals(DefaultVertexFormat.ENTITY)) {
+                        skips.merge("render-type-not-entity", 1, Integer::sum);
+                        continue;
+                    }
+                    renderType = resolved.renderType;
+                    modelTransformation = resolved.transformation;
+                }
+            } else if (state instanceof ItemDisplayEntityRenderState itemState
+                    && itemState.item != null && !itemState.item.isEmpty()
+                    && !itemState.item.isAnimated()) {
+                itemDisplay = true;
+                headTemplate = ClientHeadModelCache.captureItem(itemState.item);
                 if (headTemplate == null || !headTemplate.isBakeable()) {
-                    skips.merge("special-renderer-unsupported", 1, Integer::sum);
+                    skips.merge("item-display-not-bakeable", 1, Integer::sum);
                     continue;
                 }
                 renderType = headTemplate.renderType();
-                modelTransformation = resolved.specialRendererTransformation;
             } else {
-                if (resolved.renderType == null || resolved.renderType.hasBlending()) {
-                    skips.merge("render-type-null-or-blended", 1, Integer::sum);
-                    continue;
-                }
-                if (!resolved.renderType.format().equals(DefaultVertexFormat.ENTITY)) {
-                    skips.merge("render-type-not-entity", 1, Integer::sum);
-                    continue;
-                }
-                renderType = resolved.renderType;
-                modelTransformation = resolved.transformation;
+                skips.merge("missing-state", 1, Integer::sum);
+                continue;
             }
-            boolean hasMesh = resolved.mesh != null && resolved.mesh.size() > 0;
-            boolean hasParts = resolved.parts != null && !resolved.parts.isEmpty();
-            if (!special && !hasMesh && !hasParts) {
+            boolean hasMesh = resolved != null && resolved.mesh != null
+                    && resolved.mesh.size() > 0;
+            boolean hasParts = resolved != null && resolved.parts != null
+                    && !resolved.parts.isEmpty();
+            if (!special && !itemDisplay && !hasMesh && !hasParts) {
                 skips.merge("empty-geometry", 1, Integer::sum);
                 continue;
             }
@@ -977,18 +1036,22 @@ public final class ClientDisplayGroupBake {
             var transformation = state.renderState.transformation()
                     .get(state.interpolationProgress);
             local.mul(transformation.getMatrix());
+            if (itemDisplay) {
+                // ItemDisplayRenderer.submitInner rotates the item by PI around Y.
+                local.rotateY((float) Math.PI);
+            }
             if (modelTransformation != null) {
                 local.mul(modelTransformation);
             }
 
-            int light = LightCoordsUtil.max(state.lightCoords, resolved.blockLightCoords);
+            int light = baseLightCoords;
             instance.setLightCoords(light);
-            IntList tints = resolved.tintLayers;
+            IntList tints = resolved != null ? resolved.tintLayers : null;
 
             MeshBuilder meshBuilder = meshes.computeIfAbsent(renderType, ignored -> new MeshBuilder());
             pose.setIdentity();
             pose.mulPose(local);
-            if (special) {
+            if (special || itemDisplay) {
                 headTemplate.render(meshBuilder, pose, light);
             } else if (hasMesh) {
                 int submitLight = light;
@@ -1097,6 +1160,13 @@ public final class ClientDisplayGroupBake {
                     && blockDisplay.blockRenderState() != null) {
                 hash = hash * 31L
                         + System.identityHashCode(blockDisplay.blockRenderState().blockState());
+            } else if (display instanceof Display.ItemDisplay itemDisplay) {
+                var itemState = itemDisplay.itemRenderState();
+                if (itemState != null) {
+                    hash = hash * 31L + itemState.hashCode();
+                    hash = hash * 31L + itemState.itemStack().getCount();
+                    hash = hash * 31L + itemState.itemTransform().ordinal();
+                }
             }
         }
         return hash;
@@ -1187,9 +1257,11 @@ public final class ClientDisplayGroupBake {
         return new Quaternionf().rotationYXZ(yaw, pitch, 0.0F);
     }
 
-    /** A standalone static block display's reusable extraction result. */
+    /** A standalone static block/item display's reusable extraction result. */
     private record SingleState(DisplayEntityRenderState state, Object renderState,
-                               BlockState blockState, float yaw, float pitch) {
+                               BlockState blockState, ItemStack itemStack,
+                               ItemDisplayContext itemTransform,
+                               float yaw, float pitch) {
     }
 
     public static final class BakedGroup {
