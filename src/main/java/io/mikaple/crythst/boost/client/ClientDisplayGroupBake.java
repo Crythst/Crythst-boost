@@ -1246,7 +1246,7 @@ public final class ClientDisplayGroupBake {
             }
             y += lineHeight;
         }
-        if (backgroundColor != 0 && width > 0 && height > 0) {
+        if (backgroundColor != 0) {
             Matrix4f local = new Matrix4f(baseLocal);
             local.rotateY((float) Math.PI);
             local.scale(-0.025f, -0.025f, -0.025f);
