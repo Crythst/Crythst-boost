@@ -43,8 +43,6 @@ import java.util.function.Supplier;
 public final class ClientDisplayGroupGpuRenderer {
     private static final Identifier SHADER =
             Identifier.fromNamespaceAndPath(CrythstBoost.MOD_ID, "core/group_entity");
-    private static final Identifier TEXT_SHADER =
-            Identifier.fromNamespaceAndPath(CrythstBoost.MOD_ID, "core/group_text");
     private static final Supplier<String> VERTEX_LABEL =
             () -> "crythst display group vertices";
     private static final AtomicInteger PIPELINE_COUNTER = new AtomicInteger();
@@ -112,14 +110,10 @@ public final class ClientDisplayGroupGpuRenderer {
         if (renderType == null || prepared == null || draw == null || mesh.vertexCount() == 0) {
             return false;
         }
-        boolean entityFormat = DefaultVertexFormat.ENTITY.equals(renderType.format());
-        boolean textFormat = DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR.equals(
-                renderType.format());
-        if ((renderType.hasBlending() && !ClientHeadAtlas.isAtlasRenderType(renderType)
-                && !textFormat)
+        if ((renderType.hasBlending() && !ClientHeadAtlas.isAtlasRenderType(renderType))
                 || renderType.isOutline()
                 || renderType.primitiveTopology() != PrimitiveTopology.QUADS
-                || (!entityFormat && !textFormat)) {
+                || !DefaultVertexFormat.ENTITY.equals(renderType.format())) {
             return false;
         }
         if (!supported()) {
@@ -270,15 +264,7 @@ public final class ClientDisplayGroupGpuRenderer {
             return false;
         }
         List<com.mojang.blaze3d.vertex.VertexFormat> formats = base.getVertexFormatBindings();
-        if (formats.size() != 1) {
-            return false;
-        }
-        String expectedShader;
-        if (DefaultVertexFormat.ENTITY.equals(formats.get(0))) {
-            expectedShader = "core/entity";
-        } else if (DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR.equals(formats.get(0))) {
-            expectedShader = "core/text";
-        } else {
+        if (formats.size() != 1 || !DefaultVertexFormat.ENTITY.equals(formats.get(0))) {
             return false;
         }
         List<Identifier> shaders = new ArrayList<>(base.getShaders().values());
@@ -287,7 +273,7 @@ public final class ClientDisplayGroupGpuRenderer {
         }
         for (Identifier shader : shaders) {
             if (!"minecraft".equals(shader.getNamespace())
-                    || !expectedShader.equals(shader.getPath())) {
+                    || !"core/entity".equals(shader.getPath())) {
                 return false;
             }
         }
@@ -312,16 +298,12 @@ public final class ClientDisplayGroupGpuRenderer {
     }
 
     private static RenderPipeline clonePipeline(RenderPipeline base) {
-        boolean text = DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR.equals(
-                base.getVertexFormatBindings().get(0));
         Identifier location = Identifier.fromNamespaceAndPath(CrythstBoost.MOD_ID,
-                (text ? "group_text_" : "group_entity_")
-                        + PIPELINE_COUNTER.getAndIncrement());
-        Identifier shader = text ? TEXT_SHADER : SHADER;
+                "group_entity_" + PIPELINE_COUNTER.getAndIncrement());
         RenderPipeline.Builder builder = RenderPipeline.builder()
                 .withLocation(location)
-                .withVertexShader(shader)
-                .withFragmentShader(shader)
+                .withVertexShader(SHADER)
+                .withFragmentShader(SHADER)
                 .withPushConstantSize(64);
         for (var layout : base.getBindGroupLayouts()) {
             builder.withBindGroupLayout(layout);

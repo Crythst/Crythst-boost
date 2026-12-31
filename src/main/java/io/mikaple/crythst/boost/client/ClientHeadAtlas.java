@@ -158,20 +158,9 @@ public final class ClientHeadAtlas {
         return created;
     }
 
-    /** Whether this is one of the shared skin-atlas RenderTypes. */
+    /** Whether this is the shared translucent entity atlas RenderType. */
     public static boolean isAtlasRenderType(RenderType type) {
-        if (type == null) {
-            return false;
-        }
-        if (type == renderType) {
-            return true;
-        }
-        for (Font.DisplayMode mode : Font.DisplayMode.values()) {
-            if (type == textRenderType(mode)) {
-                return true;
-            }
-        }
-        return false;
+        return type != null && type == renderType;
     }
 
     /**
