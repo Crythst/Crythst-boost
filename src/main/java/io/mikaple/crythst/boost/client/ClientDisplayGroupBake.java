@@ -1437,23 +1437,18 @@ public final class ClientDisplayGroupBake {
                         float x = w0 * px[0] + w1 * px[1] + w2 * px[2] + w3 * px[3];
                         float y = w0 * py[0] + w1 * py[1] + w2 * py[2] + w3 * py[3];
                         float z = w0 * pz[0] + w1 * pz[1] + w2 * pz[2] + w3 * pz[3];
-                        for (int attempt = 0; attempt < 2; attempt++) {
-                            float offset = cell * (attempt == 0 ? 2.0f : 4.0f);
-                            float ox = x + fnx * offset;
-                            float oy = y + fny * offset;
-                            float oz = z + fnz * offset;
-                            int ix = (int) Math.floor((ox - originX) / cell);
-                            int iy = (int) Math.floor((oy - originY) / cell);
-                            int iz = (int) Math.floor((oz - originZ) / cell);
-                            if (ix < 0 || iy < 0 || iz < 0
-                                    || ix >= nx || iy >= ny || iz >= nz) {
-                                visible = true;
-                                break;
-                            }
-                            if (grid[ix * yz + iy * nz + iz] == 2) {
-                                visible = true;
-                                break;
-                            }
+                        float offset = cell * 2.0f;
+                        float ox = x + fnx * offset;
+                        float oy = y + fny * offset;
+                        float oz = z + fnz * offset;
+                        int ix = (int) Math.floor((ox - originX) / cell);
+                        int iy = (int) Math.floor((oy - originY) / cell);
+                        int iz = (int) Math.floor((oz - originZ) / cell);
+                        if (ix < 0 || iy < 0 || iz < 0
+                                || ix >= nx || iy >= ny || iz >= nz) {
+                            visible = true;
+                        } else if (grid[ix * yz + iy * nz + iz] == 2) {
+                            visible = true;
                         }
                     }
                 }
