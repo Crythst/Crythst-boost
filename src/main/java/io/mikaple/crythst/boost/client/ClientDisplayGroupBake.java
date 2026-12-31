@@ -122,6 +122,8 @@ public final class ClientDisplayGroupBake {
     private static boolean loggedNoEligibleDetail;
     private static boolean loggedSkippedDetail;
     private static boolean loggedTextBackground;
+    private static final java.util.Set<Entity> LOGGED_GROUPS =
+            Collections.newSetFromMap(new IdentityHashMap<>());
     private static final int VALIDATE_INTERVAL = 4;
 
     private static long frame;
@@ -161,6 +163,18 @@ public final class ClientDisplayGroupBake {
         ClientHeadModelCache.clear();
         ClientHeadAtlas.reset();
         ClientDisplayGroupGpuRenderer.clear();
+        loggedBake = false;
+        loggedReuse = false;
+        loggedScan = false;
+        loggedReasonSummary = false;
+        loggedBakeSummary = false;
+        loggedResolveSuccess = false;
+        loggedFieldDump = false;
+        loggedResolveFailure = false;
+        loggedNoEligibleDetail = false;
+        loggedSkippedDetail = false;
+        loggedTextBackground = false;
+        LOGGED_GROUPS.clear();
     }
 
     public static void record(Entity entity, Object state) {
@@ -1178,6 +1192,17 @@ public final class ClientDisplayGroupBake {
             CrythstBoost.LOGGER.info(
                     "Display bake partial detail: members={} baked={} skips={}",
                     entries.size(), memberList.size(), skips);
+        }
+        if (LOGGED_GROUPS.add(rootEntity)) {
+            int vertices = 0;
+            for (MeshBuilder mesh : meshes.values()) {
+                vertices += mesh.vertexCount();
+            }
+            CrythstBoost.LOGGER.info(
+                    "Display group baked: root={} entries={} members={} meshes={} vertices={} "
+                            + "backgrounds={} skips={}",
+                    rootEntity.getType(), entries.size(), memberList.size(), meshes.size(),
+                    vertices, textBackgrounds.size(), skips);
         }
         return new BakedGroup(rootEntity, new Quaternionf(rootOrientation), meshes, memberList,
                 bakedMembers, memberStates, textBackgrounds, totalDisplays, totalBlocks,
