@@ -25,7 +25,7 @@ public abstract class DisplayRendererGroupBakeMixin {
         }
     }
 
-    @Inject(method = "submit", at = @At("TAIL"))
+    @Inject(method = "submit", at = @At("HEAD"))
     private void crythstboost$emitGroup(DisplayEntityRenderState state,
                                         PoseStack poseStack,
                                         SubmitNodeCollector collector,
