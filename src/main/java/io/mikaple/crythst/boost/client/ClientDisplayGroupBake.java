@@ -983,21 +983,11 @@ public final class ClientDisplayGroupBake {
         int[] totals = treeCounts(collectTree(rootEntity));
         int totalDisplays = totals[0];
         int totalBlocks = totals[1];
-        boolean hasPrimitiveMember = false;
-        for (Map.Entry<Entity, DisplayEntityRenderState> entry : entries) {
-            Entity candidate = entry.getKey();
-            if (candidate != rootEntity && (candidate instanceof Display.BlockDisplay
-                    || candidate instanceof Display.ItemDisplay)) {
-                hasPrimitiveMember = true;
-                break;
-            }
-        }
-
         for (Map.Entry<Entity, DisplayEntityRenderState> entry : entries) {
             Entity entity = entry.getKey();
             if (entity == rootEntity || !(entity instanceof Display.BlockDisplay
                     || entity instanceof Display.ItemDisplay
-                    || (!hasPrimitiveMember && entity instanceof Display.TextDisplay))) {
+                    || entity instanceof Display.TextDisplay)) {
                 skips.merge("not-bakable-display", 1, Integer::sum);
                 continue;
             }
