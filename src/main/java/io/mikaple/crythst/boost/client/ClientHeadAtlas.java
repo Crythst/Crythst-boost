@@ -136,6 +136,11 @@ public final class ClientHeadAtlas {
         return renderType;
     }
 
+    /** Whether this is the shared translucent atlas RenderType. */
+    public static boolean isAtlasRenderType(RenderType type) {
+        return type != null && type == renderType;
+    }
+
     /**
      * Assigns and queues a tile for the given 64x64 player skin texture.
      * Returns null when the atlas is unavailable or full, in which case the
@@ -184,6 +189,7 @@ public final class ClientHeadAtlas {
                     () -> "Crythst head atlas", ATLAS_LAYOUT);
             descriptor.withAttachmentDontLoad(view);
             RenderPassDescriptor built = descriptor.build();
+            int copied = PENDING.size();
             try (RenderPass pass = device.createCommandEncoder().createRenderPass(built)) {
                 pass.setPipeline(compiledPipeline);
                 for (PendingBlit blit : PENDING) {
@@ -193,6 +199,8 @@ public final class ClientHeadAtlas {
                 }
             }
             PENDING.clear();
+            CrythstBoost.LOGGER.info("Display head atlas: copied {} skins (tiles={})",
+                    copied, nextTile);
             return true;
         } catch (Throwable t) {
             PENDING.clear();

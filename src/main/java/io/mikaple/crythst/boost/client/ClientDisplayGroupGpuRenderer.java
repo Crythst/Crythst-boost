@@ -110,7 +110,8 @@ public final class ClientDisplayGroupGpuRenderer {
         if (renderType == null || prepared == null || draw == null || mesh.vertexCount() == 0) {
             return false;
         }
-        if (renderType.hasBlending() || renderType.isOutline()
+        if ((renderType.hasBlending() && !ClientHeadAtlas.isAtlasRenderType(renderType))
+                || renderType.isOutline()
                 || renderType.primitiveTopology() != PrimitiveTopology.QUADS
                 || !DefaultVertexFormat.ENTITY.equals(renderType.format())) {
             return false;

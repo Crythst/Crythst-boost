@@ -531,11 +531,13 @@ public final class ClientDisplayGroupBake {
             CrythstBoost.LOGGER.debug(
                     "Display bake rejections: groups={} reasons={}", groups.size(), reasons);
         }
-        if (!loggedBakeSummary && bakedGroups > 0) {
+        if (!loggedBakeSummary && (bakedGroups > 0 || !groups.isEmpty())) {
             loggedBakeSummary = true;
-            CrythstBoost.LOGGER.debug(
-                    "Display bake summary: bakedGroups={} bakedEntities={} leftVanilla={}",
-                    bakedGroups, bakedEntities, leftVanilla);
+            CrythstBoost.LOGGER.info(
+                    "Display bake summary: states={} groups={} bakedGroups={} "
+                            + "bakedEntities={} leftVanilla={} reasons={}",
+                    STATES.size(), groups.size(), bakedGroups, bakedEntities,
+                    leftVanilla, reasons);
         }
     }
 
@@ -1039,8 +1041,6 @@ public final class ClientDisplayGroupBake {
                 itemDisplay = true;
                 if (!isItemSkinReady(entity)) {
                     pendingSkin = true;
-                    skips.merge("item-skin-loading", 1, Integer::sum);
-                    continue;
                 }
                 headTemplate = ClientHeadModelCache.captureItem(itemState.item);
                 if (headTemplate == null || !headTemplate.isBakeable()) {
@@ -1139,12 +1139,6 @@ public final class ClientDisplayGroupBake {
             bakedMembers.clear();
             memberStates.clear();
         }
-        if (pendingSkin) {
-            meshes.clear();
-            memberList.clear();
-            bakedMembers.clear();
-            memberStates.clear();
-        }
         long dataVersion = dataVersion(rootEntity, memberList);
         if (meshes.isEmpty() && !loggedNoEligibleDetail && entries.size() >= 8) {
             loggedNoEligibleDetail = true;
@@ -1154,7 +1148,7 @@ public final class ClientDisplayGroupBake {
         }
         return new BakedGroup(rootEntity, new Quaternionf(rootOrientation), meshes, memberList,
                 bakedMembers, memberStates, totalDisplays, totalBlocks,
-                rootEntity.getPassengers().size(), dataVersion, stamp);
+                rootEntity.getPassengers().size(), dataVersion, stamp, pendingSkin);
     }
 
     private static void addQuad(MeshBuilder mesh, PoseStack.Pose pose, BakedQuad quad,
@@ -1208,7 +1202,18 @@ public final class ClientDisplayGroupBake {
                 return false;
             }
         }
-        return dataVersion(root, group.memberList) == group.dataVersion;
+        if (dataVersion(root, group.memberList) != group.dataVersion) {
+            return false;
+        }
+        if (group.pendingSkins) {
+            for (Entity member : group.memberList) {
+                if (member instanceof Display.ItemDisplay && !isItemSkinReady(member)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return true;
     }
 
     private static long dataVersion(Entity root, List<Entity> members) {
@@ -1346,6 +1351,7 @@ public final class ClientDisplayGroupBake {
         private final int directPassengers;
         private final long dataVersion;
         private final long stamp;
+        private final boolean pendingSkins;
         private long validatedFrame = -1;
         private long lastFullValidationFrame = -1000;
         private long rootVersion;
@@ -1356,7 +1362,7 @@ public final class ClientDisplayGroupBake {
                            Set<Entity> bakedMembers,
                            IdentityHashMap<Entity, DisplayEntityRenderState> memberStates,
                            int totalDisplays, int totalBlocks, int directPassengers,
-                           long dataVersion, long stamp) {
+                           long dataVersion, long stamp, boolean pendingSkins) {
             this.root = root;
             this.rootOrientation = rootOrientation;
             this.meshes = meshes;
@@ -1368,6 +1374,7 @@ public final class ClientDisplayGroupBake {
             this.directPassengers = directPassengers;
             this.dataVersion = dataVersion;
             this.stamp = stamp;
+            this.pendingSkins = pendingSkins;
         }
 
         public Quaternionf rootOrientation() {
