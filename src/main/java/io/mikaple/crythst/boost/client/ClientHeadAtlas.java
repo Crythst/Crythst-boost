@@ -17,7 +17,6 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import io.mikaple.crythst.boost.CrythstBoost;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.ExternalTextureProvider;
@@ -46,8 +45,8 @@ import java.util.Optional;
  */
 public final class ClientHeadAtlas {
     private static final int ATLAS_WIDTH = 4096;
-    private static final int ATLAS_HEIGHT = 2048;
-    private static final int TILE_WIDTH = 64;
+    private static final int ATLAS_HEIGHT = 1024;
+    private static final int TILE_WIDTH = 32;
     private static final int TILE_HEIGHT = 16;
     private static final int TILES_PER_ROW = ATLAS_WIDTH / TILE_WIDTH;
     private static final int MAX_TILES = (ATLAS_WIDTH / TILE_WIDTH)
@@ -73,8 +72,6 @@ public final class ClientHeadAtlas {
     private static GpuTextureView view;
     private static GpuSampler sampler;
     private static RenderType renderType;
-    private static final java.util.EnumMap<Font.DisplayMode, RenderType> TEXT_RENDER_TYPES =
-            new java.util.EnumMap<>(Font.DisplayMode.class);
     private static RenderPipeline pipeline;
     private static CompiledRenderPipeline compiledPipeline;
     private static int nextTile;
@@ -139,26 +136,7 @@ public final class ClientHeadAtlas {
         return renderType;
     }
 
-    /**
-     * Text-layout RenderType sampling the same skin atlas. Text glyphs keep
-     * their original lightmap and fog pipeline while all player-head sprites
-     * share one atlas texture.
-     */
-    public static RenderType textRenderType(Font.DisplayMode mode) {
-        RenderType cached = TEXT_RENDER_TYPES.get(mode);
-        if (cached != null) {
-            return cached;
-        }
-        RenderType created = switch (mode) {
-            case NORMAL -> RenderTypes.text(ATLAS_ID);
-            case SEE_THROUGH -> RenderTypes.textSeeThrough(ATLAS_ID);
-            case POLYGON_OFFSET -> RenderTypes.textPolygonOffset(ATLAS_ID);
-        };
-        TEXT_RENDER_TYPES.put(mode, created);
-        return created;
-    }
-
-    /** Whether this is the shared translucent entity atlas RenderType. */
+    /** Whether this is the shared translucent atlas RenderType. */
     public static boolean isAtlasRenderType(RenderType type) {
         return type != null && type == renderType;
     }
@@ -292,7 +270,7 @@ public final class ClientHeadAtlas {
         PUSH.putFloat((float) tile.y / ATLAS_HEIGHT);
         PUSH.putFloat((float) TILE_WIDTH / ATLAS_WIDTH);
         PUSH.putFloat((float) TILE_HEIGHT / ATLAS_HEIGHT);
-        // Source rect: top 64x16 of a 64x64 player skin (head + hat layers).
+        // Source rect: top-left 32x16 of a 64x64 player skin.
         PUSH.putFloat(0.0f);
         PUSH.putFloat(0.0f);
         PUSH.putFloat(TILE_WIDTH / SKIN_TEXELS);
@@ -345,8 +323,7 @@ public final class ClientHeadAtlas {
 
         @Override
         public VertexConsumer addVertex(float x, float y, float z) {
-            delegate.addVertex(x, y, z);
-            return this;
+            return delegate.addVertex(x, y, z);
         }
 
         @Override
