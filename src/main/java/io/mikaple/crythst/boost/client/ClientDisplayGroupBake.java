@@ -121,7 +121,7 @@ public final class ClientDisplayGroupBake {
     private static boolean loggedResolveFailure;
     private static boolean loggedNoEligibleDetail;
     private static boolean loggedSkippedDetail;
-    private static int loggedTextSamples;
+    private static boolean loggedTextBackground;
     private static final int VALIDATE_INTERVAL = 4;
 
     private static long frame;
@@ -476,7 +476,7 @@ public final class ClientDisplayGroupBake {
             BakedGroup bake = CACHE.get(rootEntity);
             if (bake == null || bake.stamp != stamp || !bake.valid) {
                 bake = bake(rootEntity, rootState, entries, stamp);
-                if (bake.meshes.isEmpty() || bake.memberList.isEmpty()) {
+                if (bake.memberList.isEmpty()) {
                     BakedGroup removed = CACHE.remove(rootEntity);
                     if (removed != null) {
                         removed.close();
@@ -956,6 +956,7 @@ public final class ClientDisplayGroupBake {
         Matrix4f inverseRoot = new Matrix4f().rotation(rootOrientation).invert();
         LinkedHashMap<RenderType, MeshBuilder> meshes = new LinkedHashMap<>();
         List<Entity> memberList = new ArrayList<>();
+        List<TextBackground> textBackgrounds = new ArrayList<>();
         Set<Entity> bakedMembers = Collections.newSetFromMap(new IdentityHashMap<>());
         IdentityHashMap<Entity, DisplayEntityRenderState> memberStates = new IdentityHashMap<>();
         QuadInstance instance = new QuadInstance();
@@ -972,13 +973,8 @@ public final class ClientDisplayGroupBake {
         for (Map.Entry<Entity, DisplayEntityRenderState> entry : entries) {
             Entity entity = entry.getKey();
             if (entity == rootEntity || !(entity instanceof Display.BlockDisplay
-                    || entity instanceof Display.ItemDisplay)) {
-                if (entity instanceof Display.TextDisplay
-                        && loggedTextSamples < 4
-                        && entry.getValue() instanceof TextDisplayEntityRenderState textState) {
-                    loggedTextSamples++;
-                    logTextDisplaySample(entity, textState);
-                }
+                    || entity instanceof Display.ItemDisplay
+                    || entity instanceof Display.TextDisplay)) {
                 skips.merge("not-bakable-display", 1, Integer::sum);
                 continue;
             }
@@ -989,6 +985,28 @@ public final class ClientDisplayGroupBake {
             }
             if (state.renderState == null) {
                 skips.merge("missing-state", 1, Integer::sum);
+                continue;
+            }
+            if (entity instanceof Display.TextDisplay) {
+                if (!(state instanceof TextDisplayEntityRenderState textState)) {
+                    skips.merge("text-missing-state", 1, Integer::sum);
+                    continue;
+                }
+                Matrix4f textLocal = new Matrix4f(inverseRoot);
+                textLocal.translate((float) (state.x - rootState.x),
+                        (float) (state.y - rootState.y),
+                        (float) (state.z - rootState.z));
+                textLocal.rotate(orientation(state));
+                textLocal.mul(state.renderState.transformation()
+                        .get(state.interpolationProgress).getMatrix());
+                String failure = bakeTextDisplay(textState, textLocal, textBackgrounds);
+                if (failure != null) {
+                    skips.merge(failure, 1, Integer::sum);
+                    continue;
+                }
+                bakedMembers.add(entity);
+                memberList.add(entity);
+                memberStates.put(entity, state);
                 continue;
             }
 
@@ -1134,6 +1152,7 @@ public final class ClientDisplayGroupBake {
 
         if (usedAtlas && !ClientHeadAtlas.finishBatch()) {
             meshes.clear();
+            textBackgrounds.clear();
             memberList.clear();
             bakedMembers.clear();
             memberStates.clear();
@@ -1152,74 +1171,87 @@ public final class ClientDisplayGroupBake {
                     entries.size(), memberList.size(), skips);
         }
         return new BakedGroup(rootEntity, new Quaternionf(rootOrientation), meshes, memberList,
-                bakedMembers, memberStates, totalDisplays, totalBlocks,
+                bakedMembers, memberStates, textBackgrounds, totalDisplays, totalBlocks,
                 rootEntity.getPassengers().size(), dataVersion, stamp, pendingSkin);
     }
 
-    private static void logTextDisplaySample(Entity entity,
-                                              TextDisplayEntityRenderState state) {
-        try {
-            var tr = state.textRenderState;
-            var info = state.cachedInfo;
-            String plain = tr != null && tr.text() != null
-                    ? tr.text().getString().replace("\n", "\\n") : "null";
-            if (plain.length() > 80) {
-                plain = plain.substring(0, 80) + "...";
-            }
-            StringBuilder out = new StringBuilder("Display text sample: fixed=")
-                    .append(isFixed(state)).append(" static=").append(isStatic(entity, state))
-                    .append(" lines=").append(info != null ? info.lines().size() : -1)
-                    .append(" width=").append(info != null ? info.width() : -1)
-                    .append(" flags=").append(tr != null ? tr.flags() : -1)
-                    .append(" text=\"").append(plain).append('"');
-            if (info != null) {
-                int lineIndex = 0;
-                for (var line : info.lines()) {
-                    out.append(" line").append(lineIndex).append("(w=")
-                            .append(line.width()).append(",glyphs=");
-                    StringBuilder glyphs = new StringBuilder();
-                    line.contents().accept((pos, style, cp) -> {
-                        if (glyphs.length() > 0) glyphs.append(',');
-                        var font = style.getFont();
-                        glyphs.append(cp).append(':')
-                                .append(font != null ? font.getClass().getSimpleName() : "null");
-                        if (font instanceof FontDescription.PlayerSprite sprite) {
-                            glyphs.append("(hat=").append(sprite.hat()).append(')');
-                        }
-                        return glyphs.length() < 300;
-                    });
-                    out.append(glyphs).append(')');
-                    if (++lineIndex >= 3) break;
-                }
-            }
-            if (tr != null && info != null) {
-                Font font = Minecraft.getInstance().font;
-                float progress = state.interpolationProgress;
-                int color = ((int) (byte) tr.textOpacity().get(progress) << 24) | 0xFFFFFF;
-                Font.DisplayMode mode = (tr.flags() & 2) != 0
-                        ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.POLYGON_OFFSET;
-                int index = 0;
-                for (var line : info.lines()) {
-                    if (index++ >= 2) break;
-                    Font.PreparedText prepared = font.prepareText(line.contents(), 0.0f, 0.0f,
-                            color, (tr.flags() & 1) != 0, false, 0);
-                    StringBuilder renderables = new StringBuilder();
-                    prepared.visit(new Font.GlyphVisitor() {
-                        @Override
-                        public void acceptRenderable(TextRenderable renderable) {
-                            if (renderables.length() > 0) renderables.append(',');
-                            var rt = renderable.renderType(mode);
-                            renderables.append(renderable.getClass().getSimpleName()).append('[')
-                                    .append(rt != null ? rt.format() : "null").append(']');
-                        }
-                    });
-                    out.append(" renderables=").append(renderables);
-                }
-            }
-            CrythstBoost.LOGGER.info(out.toString());
-        } catch (Throwable t) {
-            CrythstBoost.LOGGER.warn("Display text sample failed", t);
+    private record TextBackground(Matrix4f matrix, float width, float height,
+                                  int color, Font.DisplayMode mode, int light) {
+    }
+
+    private static String bakeTextDisplay(TextDisplayEntityRenderState state,
+                                          Matrix4f baseLocal,
+                                          List<TextBackground> backgrounds) {
+        var textState = state.textRenderState;
+        var info = state.cachedInfo;
+        if (textState == null || info == null) {
+            return "text-missing-state";
         }
+        byte flags = textState.flags();
+        boolean obfuscated = false;
+        for (var line : info.lines()) {
+            boolean result = line.contents().accept((position, style, codepoint) -> {
+                if (style.isObfuscated()) {
+                    return false;
+                }
+                return true;
+            });
+            if (!result) {
+                obfuscated = true;
+                break;
+            }
+        }
+        if (obfuscated) {
+            return "text-obfuscated";
+        }
+        var mode = (flags & 2) != 0
+                ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.POLYGON_OFFSET;
+        float progress = state.interpolationProgress;
+        int textOpacity = (byte) textState.textOpacity().get(progress);
+        int color = (textOpacity << 24) | 0xFFFFFF;
+        int backgroundColor;
+        if ((flags & 4) != 0) {
+            float opacity = Minecraft.getInstance().gameRenderer.gameRenderState()
+                    .optionsRenderState.getBackgroundOpacity(0.25f);
+            backgroundColor = ((int) (opacity * 255.0f)) << 24;
+        } else {
+            backgroundColor = textState.backgroundColor().get(progress);
+        }
+        int width = info.width();
+        int lineHeight = 10;
+        int height = info.lines().size() * lineHeight - 1;
+        Font font = Minecraft.getInstance().font;
+        float y = 0.0f;
+        for (var line : info.lines()) {
+            Font.PreparedText prepared = font.prepareText(line.contents(), 0.0f, y, color,
+                    (flags & 1) != 0, false, 0);
+            boolean[] hasRenderable = {false};
+            prepared.visit(new Font.GlyphVisitor() {
+                @Override
+                public void acceptRenderable(TextRenderable renderable) {
+                    hasRenderable[0] = true;
+                }
+            });
+            if (hasRenderable[0]) {
+                return "text-has-glyphs";
+            }
+            y += lineHeight;
+        }
+        if (backgroundColor != 0 && width > 0 && height > 0) {
+            Matrix4f local = new Matrix4f(baseLocal);
+            local.rotateY((float) Math.PI);
+            local.scale(-0.025f, -0.025f, -0.025f);
+            local.translate(1.0f - width / 2.0f, -height, 0.0f);
+            backgrounds.add(new TextBackground(local, width, height, backgroundColor,
+                    mode, state.lightCoords));
+            if (!loggedTextBackground) {
+                loggedTextBackground = true;
+                CrythstBoost.LOGGER.info(
+                        "Display text background baked: width={} height={} color={} mode={}",
+                        width, height, backgroundColor, mode);
+            }
+        }
+        return null;
     }
 
     private static void addQuad(MeshBuilder mesh, PoseStack.Pose pose, BakedQuad quad,
@@ -1316,6 +1348,14 @@ public final class ClientDisplayGroupBake {
                     hash = hash * 31L + itemState.itemStack().getCount();
                     hash = hash * 31L + itemState.itemTransform().ordinal();
                 }
+            } else if (display instanceof Display.TextDisplay textDisplay) {
+                var textState = textDisplay.textRenderState();
+                hash = hash * 31L + System.identityHashCode(textState);
+                if (textState != null) {
+                    hash = hash * 31L + System.identityHashCode(textState.text());
+                    hash = hash * 31L + textState.lineWidth();
+                    hash = hash * 31L + textState.flags();
+                }
             }
         }
         return hash;
@@ -1335,6 +1375,19 @@ public final class ClientDisplayGroupBake {
             hash = hash * 31L + Float.floatToIntBits(state.interpolationProgress);
             hash = hash * 31L + state.lightCoords;
             hash = hash * 31L + state.outlineColor;
+            if (state instanceof TextDisplayEntityRenderState textState) {
+                hash = hash * 31L + System.identityHashCode(textState.textRenderState);
+                hash = hash * 31L + System.identityHashCode(textState.cachedInfo);
+                if (textState.textRenderState != null) {
+                    hash = hash * 31L + System.identityHashCode(textState.textRenderState.text());
+                    hash = hash * 31L + textState.textRenderState.lineWidth();
+                    hash = hash * 31L + textState.textRenderState.flags();
+                    hash = hash * 31L + textState.textRenderState.textOpacity()
+                            .get(state.interpolationProgress);
+                    hash = hash * 31L + textState.textRenderState.backgroundColor()
+                            .get(state.interpolationProgress);
+                }
+            }
             if (state instanceof BlockDisplayEntityRenderState blockState
                     && blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot) {
                 hash = hash * 31L + System.identityHashCode(snapshot.crythstboost$modelParts());
@@ -1420,6 +1473,7 @@ public final class ClientDisplayGroupBake {
         private final List<Entity> memberList;
         private final Set<Entity> bakedMembers;
         private final IdentityHashMap<Entity, DisplayEntityRenderState> memberStates;
+        private final List<TextBackground> textBackgrounds;
         private final int totalDisplays;
         private final int totalBlocks;
         private final int directPassengers;
@@ -1435,6 +1489,7 @@ public final class ClientDisplayGroupBake {
                            Map<RenderType, MeshBuilder> meshes, List<Entity> memberList,
                            Set<Entity> bakedMembers,
                            IdentityHashMap<Entity, DisplayEntityRenderState> memberStates,
+                           List<TextBackground> textBackgrounds,
                            int totalDisplays, int totalBlocks, int directPassengers,
                            long dataVersion, long stamp, boolean pendingSkins) {
             this.root = root;
@@ -1443,6 +1498,7 @@ public final class ClientDisplayGroupBake {
             this.memberList = memberList;
             this.bakedMembers = bakedMembers;
             this.memberStates = memberStates;
+            this.textBackgrounds = textBackgrounds;
             this.totalDisplays = totalDisplays;
             this.totalBlocks = totalBlocks;
             this.directPassengers = directPassengers;
@@ -1458,6 +1514,17 @@ public final class ClientDisplayGroupBake {
         public void submit(SubmitNodeCollector collector, PoseStack poseStack) {
             for (Map.Entry<RenderType, MeshBuilder> entry : meshes.entrySet()) {
                 collector.submitCustomGeometry(poseStack, entry.getKey(), entry.getValue());
+            }
+            if (!textBackgrounds.isEmpty()) {
+                poseStack.pushPose();
+                Matrix4f basePose = new Matrix4f(poseStack.last().pose());
+                for (TextBackground background : textBackgrounds) {
+                    poseStack.last().pose().set(basePose).mul(background.matrix);
+                    collector.submitTextBackground(poseStack, -1.0f, -1.0f,
+                            background.width, background.height, background.color,
+                            background.mode, background.light);
+                }
+                poseStack.popPose();
             }
         }
 
