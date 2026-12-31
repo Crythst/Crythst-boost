@@ -116,6 +116,7 @@ public final class ClientDisplayGroupBake {
     private static boolean loggedBakeSummary;
     private static boolean loggedResolveFailure;
     private static boolean loggedNoEligibleDetail;
+    private static boolean loggedSkippedDetail;
     private static final int VALIDATE_INTERVAL = 4;
 
     private static long frame;
@@ -454,10 +455,6 @@ public final class ClientDisplayGroupBake {
                 continue;
             }
 
-            if (!isFixed(rootState)) {
-                reject(reasons, "root-not-fixed");
-                continue;
-            }
             if (!isStatic(rootEntity, rootState)) {
                 reject(reasons, "root-not-static");
                 continue;
@@ -1142,9 +1139,15 @@ public final class ClientDisplayGroupBake {
         long dataVersion = dataVersion(rootEntity, memberList);
         if (meshes.isEmpty() && !loggedNoEligibleDetail && entries.size() >= 8) {
             loggedNoEligibleDetail = true;
-            CrythstBoost.LOGGER.debug(
+            CrythstBoost.LOGGER.info(
                     "Display bake no-eligible detail: members={} skips={}",
                     entries.size(), skips);
+        } else if (!loggedSkippedDetail && entries.size() >= 8
+                && memberList.size() < entries.size()) {
+            loggedSkippedDetail = true;
+            CrythstBoost.LOGGER.info(
+                    "Display bake partial detail: members={} baked={} skips={}",
+                    entries.size(), memberList.size(), skips);
         }
         return new BakedGroup(rootEntity, new Quaternionf(rootOrientation), meshes, memberList,
                 bakedMembers, memberStates, totalDisplays, totalBlocks,
