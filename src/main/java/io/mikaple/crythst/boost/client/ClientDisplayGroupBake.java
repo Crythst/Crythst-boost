@@ -8,7 +8,6 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.pipeline.IndexType;
@@ -20,8 +19,6 @@ import io.mikaple.crythst.boost.mixin.client.DisplayTickStateAccessor;
 import it.unimi.dsi.fastutil.ints.IntList;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.MeshView;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockModelRenderState;
@@ -32,6 +29,9 @@ import net.minecraft.client.renderer.entity.state.BlockDisplayEntityRenderState;
 import net.minecraft.client.renderer.entity.state.DisplayEntityRenderState;
 import net.minecraft.client.renderer.entity.state.ItemDisplayEntityRenderState;
 import net.minecraft.client.renderer.entity.state.TextDisplayEntityRenderState;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.font.TextRenderable;
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.special.SpecialModelRenderer;
@@ -121,7 +121,7 @@ public final class ClientDisplayGroupBake {
     private static boolean loggedResolveFailure;
     private static boolean loggedNoEligibleDetail;
     private static boolean loggedSkippedDetail;
-    private static boolean loggedTextSample;
+    private static int loggedTextSamples;
     private static final int VALIDATE_INTERVAL = 4;
 
     private static long frame;
@@ -968,21 +968,17 @@ public final class ClientDisplayGroupBake {
         int[] totals = treeCounts(collectTree(rootEntity));
         int totalDisplays = totals[0];
         int totalBlocks = totals[1];
-        boolean hasPrimitiveMember = false;
-        for (Map.Entry<Entity, DisplayEntityRenderState> entry : entries) {
-            Entity candidate = entry.getKey();
-            if (candidate != rootEntity && (candidate instanceof Display.BlockDisplay
-                    || candidate instanceof Display.ItemDisplay)) {
-                hasPrimitiveMember = true;
-                break;
-            }
-        }
 
         for (Map.Entry<Entity, DisplayEntityRenderState> entry : entries) {
             Entity entity = entry.getKey();
             if (entity == rootEntity || !(entity instanceof Display.BlockDisplay
-                    || entity instanceof Display.ItemDisplay
-                    || (!hasPrimitiveMember && entity instanceof Display.TextDisplay))) {
+                    || entity instanceof Display.ItemDisplay)) {
+                if (entity instanceof Display.TextDisplay
+                        && loggedTextSamples < 4
+                        && entry.getValue() instanceof TextDisplayEntityRenderState textState) {
+                    loggedTextSamples++;
+                    logTextDisplaySample(entity, textState);
+                }
                 skips.merge("not-bakable-display", 1, Integer::sum);
                 continue;
             }
@@ -993,28 +989,6 @@ public final class ClientDisplayGroupBake {
             }
             if (state.renderState == null) {
                 skips.merge("missing-state", 1, Integer::sum);
-                continue;
-            }
-            if (entity instanceof Display.TextDisplay) {
-                if (!(state instanceof TextDisplayEntityRenderState textState)) {
-                    skips.merge("text-missing-state", 1, Integer::sum);
-                    continue;
-                }
-                Matrix4f textLocal = new Matrix4f(inverseRoot);
-                textLocal.translate((float) (state.x - rootState.x),
-                        (float) (state.y - rootState.y),
-                        (float) (state.z - rootState.z));
-                textLocal.rotate(orientation(state));
-                textLocal.mul(state.renderState.transformation()
-                        .get(state.interpolationProgress).getMatrix());
-                String failure = bakeTextDisplay(textState, textLocal, meshes);
-                if (failure != null) {
-                    skips.merge(failure, 1, Integer::sum);
-                    continue;
-                }
-                bakedMembers.add(entity);
-                memberList.add(entity);
-                memberStates.put(entity, state);
                 continue;
             }
 
@@ -1127,9 +1101,7 @@ public final class ClientDisplayGroupBake {
             instance.setLightCoords(light);
             IntList tints = resolved != null ? resolved.tintLayers : null;
 
-            RenderType meshType = renderType;
-            MeshBuilder meshBuilder = meshes.computeIfAbsent(meshType,
-                    ignored -> new MeshBuilder(meshType));
+            MeshBuilder meshBuilder = meshes.computeIfAbsent(renderType, ignored -> new MeshBuilder());
             pose.setIdentity();
             pose.mulPose(local);
             if (special || itemDisplay) {
@@ -1184,116 +1156,70 @@ public final class ClientDisplayGroupBake {
                 rootEntity.getPassengers().size(), dataVersion, stamp, pendingSkin);
     }
 
-    private static String bakeTextDisplay(TextDisplayEntityRenderState state,
-                                          Matrix4f baseLocal,
-                                          Map<RenderType, MeshBuilder> meshes) {
-        var textState = state.textRenderState;
-        var info = state.cachedInfo;
-        if (textState == null || info == null) {
-            return "text-missing-state";
-        }
-        boolean sample = !loggedTextSample;
-        if (sample) {
-            loggedTextSample = true;
-        }
-        byte flags = textState.flags();
-        boolean obfuscated = false;
-        for (var line : info.lines()) {
-            boolean result = line.contents().accept((position, style, codepoint) -> {
-                if (style.isObfuscated()) {
-                    return false;
-                }
-                return true;
-            });
-            if (!result) {
-                obfuscated = true;
-                break;
+    private static void logTextDisplaySample(Entity entity,
+                                              TextDisplayEntityRenderState state) {
+        try {
+            var tr = state.textRenderState;
+            var info = state.cachedInfo;
+            String plain = tr != null && tr.text() != null
+                    ? tr.text().getString().replace("\n", "\\n") : "null";
+            if (plain.length() > 80) {
+                plain = plain.substring(0, 80) + "...";
             }
-        }
-        if (obfuscated) {
-            return "text-obfuscated";
-        }
-        var align = Display.TextDisplay.getAlign(flags);
-        Font.DisplayMode mode = (flags & 2) != 0
-                ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.POLYGON_OFFSET;
-        boolean dropShadow = (flags & 1) != 0;
-        float progress = state.interpolationProgress;
-        int textOpacity = (byte) textState.textOpacity().get(progress);
-        int color = (textOpacity << 24) | 0xFFFFFF;
-        int backgroundColor;
-        if ((flags & 4) != 0) {
-            float opacity = Minecraft.getInstance().gameRenderer.gameRenderState()
-                    .optionsRenderState.getBackgroundOpacity(0.25f);
-            backgroundColor = ((int) (opacity * 255.0f)) << 24;
-        } else {
-            backgroundColor = textState.backgroundColor().get(progress);
-        }
-        int width = info.width();
-        int lineHeight = 10;
-        int height = info.lines().size() * lineHeight - 1;
-        if (info.lines().isEmpty() && backgroundColor == 0) {
-            return "text-empty";
-        }
-
-        Matrix4f local = new Matrix4f(baseLocal);
-        local.rotateY((float) Math.PI);
-        local.scale(-0.025f, -0.025f, -0.025f);
-        local.translate(1.0f - width / 2.0f, -height, 0.0f);
-
-        Font font = Minecraft.getInstance().font;
-        int light = state.lightCoords;
-        if (backgroundColor != 0) {
-            TextRenderable background = font.prepareBackground(-1.0f, -1.0f,
-                    (float) width, (float) height, backgroundColor);
-            emitTextRenderable(background, mode, local, light, meshes);
-        }
-        float y = 0.0f;
-        for (var line : info.lines()) {
-            float x = switch (align) {
-                case LEFT -> 0.0f;
-                case RIGHT -> width - line.width();
-                case CENTER -> width / 2.0f - line.width() / 2.0f;
-            };
-            Font.PreparedText prepared = font.prepareText(line.contents(), x, y, color,
-                    dropShadow, false, 0);
-            List<TextRenderable> renderables = new ArrayList<>();
-            prepared.visit(new Font.GlyphVisitor() {
-                @Override
-                public void acceptRenderable(TextRenderable renderable) {
-                    renderables.add(renderable);
+            StringBuilder out = new StringBuilder("Display text sample: fixed=")
+                    .append(isFixed(state)).append(" static=").append(isStatic(entity, state))
+                    .append(" lines=").append(info != null ? info.lines().size() : -1)
+                    .append(" width=").append(info != null ? info.width() : -1)
+                    .append(" flags=").append(tr != null ? tr.flags() : -1)
+                    .append(" text=\"").append(plain).append('"');
+            if (info != null) {
+                int lineIndex = 0;
+                for (var line : info.lines()) {
+                    out.append(" line").append(lineIndex).append("(w=")
+                            .append(line.width()).append(",glyphs=");
+                    StringBuilder glyphs = new StringBuilder();
+                    line.contents().accept((pos, style, cp) -> {
+                        if (glyphs.length() > 0) glyphs.append(',');
+                        var font = style.getFont();
+                        glyphs.append(cp).append(':')
+                                .append(font != null ? font.getClass().getSimpleName() : "null");
+                        if (font instanceof FontDescription.PlayerSprite sprite) {
+                            glyphs.append("(hat=").append(sprite.hat()).append(')');
+                        }
+                        return glyphs.length() < 300;
+                    });
+                    out.append(glyphs).append(')');
+                    if (++lineIndex >= 3) break;
                 }
-            });
-            for (TextRenderable renderable : renderables) {
-                if (sample) {
-                    RenderType rt = renderable.renderType(mode);
-                    CrythstBoost.LOGGER.info(
-                            "Display text sample: lines={} width={} flags={} bg={} align={} "
-                                    + "mode={} glyph={} rt={} fmt={}",
-                            info.lines().size(), width, flags, backgroundColor, align, mode,
-                            renderable.getClass().getName(),
-                            rt != null ? rt.toString() : "null",
-                            rt != null ? rt.format() : "null");
-                }
-                emitTextRenderable(renderable, mode, local, light, meshes);
             }
-            y += lineHeight;
+            if (tr != null && info != null) {
+                Font font = Minecraft.getInstance().font;
+                float progress = state.interpolationProgress;
+                int color = ((int) (byte) tr.textOpacity().get(progress) << 24) | 0xFFFFFF;
+                Font.DisplayMode mode = (tr.flags() & 2) != 0
+                        ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.POLYGON_OFFSET;
+                int index = 0;
+                for (var line : info.lines()) {
+                    if (index++ >= 2) break;
+                    Font.PreparedText prepared = font.prepareText(line.contents(), 0.0f, 0.0f,
+                            color, (tr.flags() & 1) != 0, false, 0);
+                    StringBuilder renderables = new StringBuilder();
+                    prepared.visit(new Font.GlyphVisitor() {
+                        @Override
+                        public void acceptRenderable(TextRenderable renderable) {
+                            if (renderables.length() > 0) renderables.append(',');
+                            var rt = renderable.renderType(mode);
+                            renderables.append(renderable.getClass().getSimpleName()).append('[')
+                                    .append(rt != null ? rt.format() : "null").append(']');
+                        }
+                    });
+                    out.append(" renderables=").append(renderables);
+                }
+            }
+            CrythstBoost.LOGGER.info(out.toString());
+        } catch (Throwable t) {
+            CrythstBoost.LOGGER.warn("Display text sample failed", t);
         }
-        return null;
-    }
-
-    private static void emitTextRenderable(TextRenderable renderable,
-                                           Font.DisplayMode mode, Matrix4f local,
-                                           int light, Map<RenderType, MeshBuilder> meshes) {
-        if (renderable == null) {
-            return;
-        }
-        RenderType renderType = renderable.renderType(mode);
-        if (renderType == null) {
-            return;
-        }
-        MeshBuilder builder = meshes.computeIfAbsent(renderType,
-                ignored -> new MeshBuilder(renderType));
-        renderable.render(local, builder, light, false);
     }
 
     private static void addQuad(MeshBuilder mesh, PoseStack.Pose pose, BakedQuad quad,
@@ -1551,12 +1477,6 @@ public final class ClientDisplayGroupBake {
                 () -> "crythst display group vertices";
         private static final java.util.function.Supplier<String> GPU_INDEX_LABEL =
                 () -> "crythst display group indices";
-        private final VertexFormat format;
-        private final boolean hasColor;
-        private final boolean hasUv0;
-        private final boolean hasUv1;
-        private final boolean hasUv2;
-        private final boolean hasNormal;
         private GpuBuffer gpuVertexBuffer;
         private GpuBuffer gpuIndexBuffer;
         private IndexType gpuIndexType;
@@ -1580,15 +1500,6 @@ public final class ClientDisplayGroupBake {
         private final float[] cachedRotation = new float[9];
         private final float[] cachedNormal = new float[9];
         private boolean cachedTransform;
-
-        MeshBuilder(RenderType renderType) {
-            this.format = renderType.format();
-            this.hasColor = format.contains("Color");
-            this.hasUv0 = format.contains("UV0");
-            this.hasUv1 = format.contains("UV1");
-            this.hasUv2 = format.contains("UV2");
-            this.hasNormal = format.contains("Normal");
-        }
 
         private void ensure() {
             if (count == colors.length) {
@@ -1735,40 +1646,16 @@ public final class ClientDisplayGroupBake {
                 return false;
             }
             try {
-                int vertexBytes = count * format.getVertexSize();
+                int vertexBytes = count * DefaultVertexFormat.ENTITY.getVertexSize();
                 ByteBuffer vertexCopy;
                 try (ByteBufferBuilder rawBuffer = new ByteBufferBuilder(vertexBytes)) {
                     BufferBuilder builder = new BufferBuilder(rawBuffer,
-                            PrimitiveTopology.QUADS, format);
+                            PrimitiveTopology.QUADS, DefaultVertexFormat.ENTITY);
                     for (int i = 0; i < count; i++) {
-                        if (format == DefaultVertexFormat.ENTITY) {
-                            builder.addVertex(positions[i * 3], positions[i * 3 + 1],
-                                    positions[i * 3 + 2], colors[i], uvs[i * 2],
-                                    uvs[i * 2 + 1], overlays[i], lights[i],
-                                    normals[i * 3], normals[i * 3 + 1],
-                                    normals[i * 3 + 2]);
-                        } else {
-                            VertexConsumer consumer = builder.addVertex(positions[i * 3],
-                                    positions[i * 3 + 1], positions[i * 3 + 2]);
-                            if (hasColor) {
-                                consumer.setColor(colors[i]);
-                            }
-                            if (hasUv0) {
-                                consumer.setUv(uvs[i * 2], uvs[i * 2 + 1]);
-                            }
-                            if (hasUv1) {
-                                consumer.setUv1(overlays[i] & 0xFFFF,
-                                        (overlays[i] >>> 16) & 0xFFFF);
-                            }
-                            if (hasUv2) {
-                                consumer.setUv2(lights[i] & 0xFFFF,
-                                        (lights[i] >>> 16) & 0xFFFF);
-                            }
-                            if (hasNormal) {
-                                consumer.setNormal(normals[i * 3], normals[i * 3 + 1],
-                                        normals[i * 3 + 2]);
-                            }
-                        }
+                        builder.addVertex(positions[i * 3], positions[i * 3 + 1],
+                                positions[i * 3 + 2], colors[i], uvs[i * 2], uvs[i * 2 + 1],
+                                overlays[i], lights[i], normals[i * 3], normals[i * 3 + 1],
+                                normals[i * 3 + 2]);
                     }
                     try (MeshData data = builder.buildOrThrow()) {
                         ByteBuffer source = data.vertexBuffer();
@@ -1914,36 +1801,12 @@ public final class ClientDisplayGroupBake {
             float ty = matrix.m31();
             float tz = matrix.m32();
             for (int i = 0; i < count; i++) {
-                if (format == DefaultVertexFormat.ENTITY) {
-                    buffer.addVertex(rotatedPositions[i * 3] + tx,
-                            rotatedPositions[i * 3 + 1] + ty,
-                            rotatedPositions[i * 3 + 2] + tz, colors[i],
-                            uvs[i * 2], uvs[i * 2 + 1], overlays[i], lights[i],
-                            rotatedNormals[i * 3], rotatedNormals[i * 3 + 1],
-                            rotatedNormals[i * 3 + 2]);
-                } else {
-                    VertexConsumer consumer = buffer.addVertex(rotatedPositions[i * 3] + tx,
-                            rotatedPositions[i * 3 + 1] + ty,
-                            rotatedPositions[i * 3 + 2] + tz);
-                    if (hasColor) {
-                        consumer.setColor(colors[i]);
-                    }
-                    if (hasUv0) {
-                        consumer.setUv(uvs[i * 2], uvs[i * 2 + 1]);
-                    }
-                    if (hasUv1) {
-                        consumer.setUv1(overlays[i] & 0xFFFF,
-                                (overlays[i] >>> 16) & 0xFFFF);
-                    }
-                    if (hasUv2) {
-                        consumer.setUv2(lights[i] & 0xFFFF,
-                                (lights[i] >>> 16) & 0xFFFF);
-                    }
-                    if (hasNormal) {
-                        consumer.setNormal(rotatedNormals[i * 3],
-                                rotatedNormals[i * 3 + 1], rotatedNormals[i * 3 + 2]);
-                    }
-                }
+                buffer.addVertex(rotatedPositions[i * 3] + tx,
+                        rotatedPositions[i * 3 + 1] + ty,
+                        rotatedPositions[i * 3 + 2] + tz, colors[i],
+                        uvs[i * 2], uvs[i * 2 + 1], overlays[i], lights[i],
+                        rotatedNormals[i * 3], rotatedNormals[i * 3 + 1],
+                        rotatedNormals[i * 3 + 2]);
             }
         }
     }
