@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.pipeline.IndexType;
@@ -19,15 +20,19 @@ import io.mikaple.crythst.boost.mixin.client.DisplayTickStateAccessor;
 import it.unimi.dsi.fastutil.ints.IntList;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.MeshView;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadView;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.renderer.PlayerSkinRenderCache;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockModelRenderState;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.block.model.BlockModel;
 import net.minecraft.client.renderer.entity.DisplayRenderer;
+import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.client.renderer.entity.state.BlockDisplayEntityRenderState;
 import net.minecraft.client.renderer.entity.state.DisplayEntityRenderState;
 import net.minecraft.client.renderer.entity.state.ItemDisplayEntityRenderState;
+import net.minecraft.client.renderer.entity.state.TextDisplayEntityRenderState;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.special.SpecialModelRenderer;
@@ -36,8 +41,11 @@ import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.FontDescription;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
+import net.minecraft.util.FormattedCharSink;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
@@ -64,6 +72,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.WeakHashMap;
 
 /**
@@ -960,6 +969,7 @@ public final class ClientDisplayGroupBake {
         ClientHeadAtlas.beginBatch();
         boolean usedAtlas = false;
         boolean pendingSkin = false;
+        List<ResolvableProfile> pendingProfiles = new ArrayList<>();
         int[] totals = treeCounts(collectTree(rootEntity));
         int totalDisplays = totals[0];
         int totalBlocks = totals[1];
@@ -967,7 +977,8 @@ public final class ClientDisplayGroupBake {
         for (Map.Entry<Entity, DisplayEntityRenderState> entry : entries) {
             Entity entity = entry.getKey();
             if (entity == rootEntity || !(entity instanceof Display.BlockDisplay
-                    || entity instanceof Display.ItemDisplay)) {
+                    || entity instanceof Display.ItemDisplay
+                    || entity instanceof Display.TextDisplay)) {
                 skips.merge("not-bakable-display", 1, Integer::sum);
                 continue;
             }
@@ -978,6 +989,32 @@ public final class ClientDisplayGroupBake {
             }
             if (state.renderState == null) {
                 skips.merge("missing-state", 1, Integer::sum);
+                continue;
+            }
+            if (entity instanceof Display.TextDisplay) {
+                if (!(state instanceof TextDisplayEntityRenderState textState)) {
+                    skips.merge("text-missing-state", 1, Integer::sum);
+                    continue;
+                }
+                Matrix4f textLocal = new Matrix4f(inverseRoot);
+                textLocal.translate((float) (state.x - rootState.x),
+                        (float) (state.y - rootState.y),
+                        (float) (state.z - rootState.z));
+                textLocal.rotate(orientation(state));
+                textLocal.mul(state.renderState.transformation()
+                        .get(state.interpolationProgress).getMatrix());
+                TextBakeResult textResult = bakeTextDisplay(textState, textLocal,
+                        meshes, skips);
+                if (!textResult.ok()) {
+                    skips.merge(textResult.reason(), 1, Integer::sum);
+                    continue;
+                }
+                usedAtlas |= textResult.usedAtlas();
+                pendingSkin |= textResult.pendingSkins();
+                pendingProfiles.addAll(textResult.profiles());
+                bakedMembers.add(entity);
+                memberList.add(entity);
+                memberStates.put(entity, state);
                 continue;
             }
 
@@ -1090,7 +1127,9 @@ public final class ClientDisplayGroupBake {
             instance.setLightCoords(light);
             IntList tints = resolved != null ? resolved.tintLayers : null;
 
-            MeshBuilder meshBuilder = meshes.computeIfAbsent(renderType, ignored -> new MeshBuilder());
+            RenderType meshType = renderType;
+            MeshBuilder meshBuilder = meshes.computeIfAbsent(meshType,
+                    ignored -> new MeshBuilder(meshType));
             pose.setIdentity();
             pose.mulPose(local);
             if (special || itemDisplay) {
@@ -1142,7 +1181,181 @@ public final class ClientDisplayGroupBake {
         }
         return new BakedGroup(rootEntity, new Quaternionf(rootOrientation), meshes, memberList,
                 bakedMembers, memberStates, totalDisplays, totalBlocks,
-                rootEntity.getPassengers().size(), dataVersion, stamp, pendingSkin);
+                rootEntity.getPassengers().size(), dataVersion, stamp, pendingSkin,
+                List.copyOf(pendingProfiles));
+    }
+
+    private record TextBakeResult(boolean ok, String reason, boolean usedAtlas,
+                                  boolean pendingSkins, List<ResolvableProfile> profiles) {
+        private static TextBakeResult skip(String reason) {
+            return new TextBakeResult(false, reason, false, false, List.of());
+        }
+    }
+
+    private static Field playerGlyphSkinField;
+
+    private static boolean isProfileSkinReady(ResolvableProfile profile) {
+        try {
+            return Minecraft.getInstance().playerSkinRenderCache().lookup(profile).isDone();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    private static Identifier playerGlyphTexture(TextRenderable renderable) {
+        try {
+            if (playerGlyphSkinField == null) {
+                playerGlyphSkinField = renderable.getClass().getDeclaredField("skin");
+                playerGlyphSkinField.setAccessible(true);
+            }
+            Object value = playerGlyphSkinField.get(renderable);
+            if (!(value instanceof Supplier<?> supplier)) {
+                return null;
+            }
+            Object info = supplier.get();
+            if (!(info instanceof PlayerSkinRenderCache.RenderInfo renderInfo)) {
+                return null;
+            }
+            return renderInfo.playerSkin().body().texturePath();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static TextBakeResult bakeTextDisplay(TextDisplayEntityRenderState state,
+                                                  Matrix4f baseLocal,
+                                                  Map<RenderType, MeshBuilder> meshes,
+                                                  Map<String, Integer> skips) {
+        var textState = state.textRenderState;
+        var info = state.cachedInfo;
+        if (textState == null || info == null) {
+            return TextBakeResult.skip("text-missing-state");
+        }
+        byte flags = textState.flags();
+        boolean obfuscated = false;
+        List<ResolvableProfile> profiles = new ArrayList<>();
+        for (var line : info.lines()) {
+            boolean result = line.contents().accept((position, style, codepoint) -> {
+                if (style.isObfuscated()) {
+                    return false;
+                }
+                if (style.getFont() instanceof FontDescription.PlayerSprite sprite) {
+                    profiles.add(sprite.profile());
+                }
+                return true;
+            });
+            if (!result) {
+                // The sink only aborts on obfuscated glyphs.
+                obfuscated = true;
+                break;
+            }
+        }
+        if (obfuscated) {
+            return TextBakeResult.skip("text-obfuscated");
+        }
+        var align = Display.TextDisplay.getAlign(flags);
+        Font.DisplayMode mode = (flags & 2) != 0
+                ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.POLYGON_OFFSET;
+        boolean dropShadow = (flags & 1) != 0;
+        float progress = state.interpolationProgress;
+        int textOpacity = (byte) textState.textOpacity().get(progress);
+        int color = (textOpacity << 24) | 0xFFFFFF;
+        int backgroundColor;
+        if ((flags & 4) != 0) {
+            float opacity = Minecraft.getInstance().gameRenderer.gameRenderState()
+                    .optionsRenderState.getBackgroundOpacity(0.25f);
+            backgroundColor = ((int) (opacity * 255.0f)) << 24;
+        } else {
+            backgroundColor = textState.backgroundColor().get(progress);
+        }
+        int width = info.width();
+        int lineHeight = 10;
+        int height = info.lines().size() * lineHeight - 1;
+        if (info.lines().isEmpty() && backgroundColor == 0) {
+            return TextBakeResult.skip("text-empty");
+        }
+
+        Matrix4f local = new Matrix4f(baseLocal);
+        local.rotateY((float) Math.PI);
+        local.scale(-0.025f, -0.025f, -0.025f);
+        local.translate(1.0f - width / 2.0f, -height, 0.0f);
+
+        Font font = Minecraft.getInstance().font;
+        int light = state.lightCoords;
+        boolean usedAtlas = false;
+        if (backgroundColor != 0) {
+            TextRenderable background = font.prepareBackground(-1.0f, -1.0f,
+                    (float) width, (float) height, backgroundColor);
+            usedAtlas |= emitTextRenderable(background, mode, local, light, meshes);
+        }
+        float y = 0.0f;
+        for (var line : info.lines()) {
+            float x = switch (align) {
+                case LEFT -> 0.0f;
+                case RIGHT -> width - line.width();
+                case CENTER -> width / 2.0f - line.width() / 2.0f;
+            };
+            Font.PreparedText prepared = font.prepareText(line.contents(), x, y, color,
+                    dropShadow, false, 0);
+            List<TextRenderable> renderables = new ArrayList<>();
+            prepared.visit(new Font.GlyphVisitor() {
+                @Override
+                public void acceptRenderable(TextRenderable renderable) {
+                    renderables.add(renderable);
+                }
+            });
+            for (TextRenderable renderable : renderables) {
+                usedAtlas |= emitTextRenderable(renderable, mode, local, light, meshes);
+            }
+            y += lineHeight;
+        }
+        boolean pending = false;
+        for (ResolvableProfile profile : profiles) {
+            if (!isProfileSkinReady(profile)) {
+                pending = true;
+                break;
+            }
+        }
+        return new TextBakeResult(true, null, usedAtlas, pending,
+                pending ? List.copyOf(new java.util.LinkedHashSet<>(profiles)) : List.of());
+    }
+
+    private static boolean emitTextRenderable(TextRenderable renderable,
+                                              Font.DisplayMode mode, Matrix4f local,
+                                              int light, Map<RenderType, MeshBuilder> meshes) {
+        if (renderable == null) {
+            return false;
+        }
+        boolean playerGlyph = renderable.getClass().getName()
+                .equals("net.minecraft.client.gui.font.PlayerGlyphProvider$Instance");
+        if (playerGlyph && ClientHeadAtlas.isUsable()) {
+            Identifier sourceTexture = playerGlyphTexture(renderable);
+            if (sourceTexture != null) {
+                try {
+                    TextureHandle sourceHandle = Minecraft.getInstance()
+                            .getTextureManager().getTexture(sourceTexture);
+                    ClientHeadAtlas.Tile tile = ClientHeadAtlas.tileFor(
+                            sourceHandle.textureView(), sourceHandle.sampler(), sourceTexture);
+                    if (tile != null) {
+                        RenderType atlasType = ClientHeadAtlas.textRenderType(mode);
+                        MeshBuilder builder = meshes.computeIfAbsent(atlasType,
+                                ignored -> new MeshBuilder(atlasType));
+                        renderable.render(local, ClientHeadAtlas.wrap(builder, tile), light, false);
+                        return true;
+                    }
+                } catch (Throwable ignored) {
+                    // Fall back to the per-skin text render type below.
+                }
+            }
+        }
+        RenderType renderType = renderable.renderType(mode);
+        if (renderType == null) {
+            return false;
+        }
+        MeshBuilder builder = meshes.computeIfAbsent(renderType,
+                ignored -> new MeshBuilder(renderType));
+        renderable.render(local, builder, light, false);
+        return false;
     }
 
     private static void addQuad(MeshBuilder mesh, PoseStack.Pose pose, BakedQuad quad,
@@ -1205,6 +1418,11 @@ public final class ClientDisplayGroupBake {
                     return true;
                 }
             }
+            for (ResolvableProfile profile : group.pendingProfiles) {
+                if (!isProfileSkinReady(profile)) {
+                    return true;
+                }
+            }
             return false;
         }
         return true;
@@ -1239,6 +1457,14 @@ public final class ClientDisplayGroupBake {
                     hash = hash * 31L + itemState.itemStack().getCount();
                     hash = hash * 31L + itemState.itemTransform().ordinal();
                 }
+            } else if (display instanceof Display.TextDisplay textDisplay) {
+                var textState = textDisplay.textRenderState();
+                hash = hash * 31L + System.identityHashCode(textState);
+                if (textState != null) {
+                    hash = hash * 31L + System.identityHashCode(textState.text());
+                    hash = hash * 31L + textState.lineWidth();
+                    hash = hash * 31L + textState.flags();
+                }
             }
         }
         return hash;
@@ -1258,6 +1484,19 @@ public final class ClientDisplayGroupBake {
             hash = hash * 31L + Float.floatToIntBits(state.interpolationProgress);
             hash = hash * 31L + state.lightCoords;
             hash = hash * 31L + state.outlineColor;
+            if (state instanceof TextDisplayEntityRenderState textState) {
+                hash = hash * 31L + System.identityHashCode(textState.textRenderState);
+                hash = hash * 31L + System.identityHashCode(textState.cachedInfo);
+                if (textState.textRenderState != null) {
+                    hash = hash * 31L + System.identityHashCode(textState.textRenderState.text());
+                    hash = hash * 31L + textState.textRenderState.lineWidth();
+                    hash = hash * 31L + textState.textRenderState.flags();
+                    hash = hash * 31L + textState.textRenderState.textOpacity()
+                            .get(state.interpolationProgress);
+                    hash = hash * 31L + textState.textRenderState.backgroundColor()
+                            .get(state.interpolationProgress);
+                }
+            }
             if (state instanceof BlockDisplayEntityRenderState blockState
                     && blockState.blockModel instanceof CrythstBlockModelSnapshot snapshot) {
                 hash = hash * 31L + System.identityHashCode(snapshot.crythstboost$modelParts());
@@ -1349,6 +1588,7 @@ public final class ClientDisplayGroupBake {
         private final long dataVersion;
         private final long stamp;
         private final boolean pendingSkins;
+        private final List<ResolvableProfile> pendingProfiles;
         private long validatedFrame = -1;
         private long lastFullValidationFrame = -1000;
         private long rootVersion;
@@ -1359,7 +1599,8 @@ public final class ClientDisplayGroupBake {
                            Set<Entity> bakedMembers,
                            IdentityHashMap<Entity, DisplayEntityRenderState> memberStates,
                            int totalDisplays, int totalBlocks, int directPassengers,
-                           long dataVersion, long stamp, boolean pendingSkins) {
+                           long dataVersion, long stamp, boolean pendingSkins,
+                           List<ResolvableProfile> pendingProfiles) {
             this.root = root;
             this.rootOrientation = rootOrientation;
             this.meshes = meshes;
@@ -1372,6 +1613,7 @@ public final class ClientDisplayGroupBake {
             this.dataVersion = dataVersion;
             this.stamp = stamp;
             this.pendingSkins = pendingSkins;
+            this.pendingProfiles = pendingProfiles;
         }
 
         public Quaternionf rootOrientation() {
@@ -1400,6 +1642,12 @@ public final class ClientDisplayGroupBake {
                 () -> "crythst display group vertices";
         private static final java.util.function.Supplier<String> GPU_INDEX_LABEL =
                 () -> "crythst display group indices";
+        private final VertexFormat format;
+        private final boolean hasColor;
+        private final boolean hasUv0;
+        private final boolean hasUv1;
+        private final boolean hasUv2;
+        private final boolean hasNormal;
         private GpuBuffer gpuVertexBuffer;
         private GpuBuffer gpuIndexBuffer;
         private IndexType gpuIndexType;
@@ -1423,6 +1671,15 @@ public final class ClientDisplayGroupBake {
         private final float[] cachedRotation = new float[9];
         private final float[] cachedNormal = new float[9];
         private boolean cachedTransform;
+
+        MeshBuilder(RenderType renderType) {
+            this.format = renderType.format();
+            this.hasColor = format.contains("Color");
+            this.hasUv0 = format.contains("UV0");
+            this.hasUv1 = format.contains("UV1");
+            this.hasUv2 = format.contains("UV2");
+            this.hasNormal = format.contains("Normal");
+        }
 
         private void ensure() {
             if (count == colors.length) {
@@ -1569,16 +1826,40 @@ public final class ClientDisplayGroupBake {
                 return false;
             }
             try {
-                int vertexBytes = count * DefaultVertexFormat.ENTITY.getVertexSize();
+                int vertexBytes = count * format.getVertexSize();
                 ByteBuffer vertexCopy;
                 try (ByteBufferBuilder rawBuffer = new ByteBufferBuilder(vertexBytes)) {
                     BufferBuilder builder = new BufferBuilder(rawBuffer,
-                            PrimitiveTopology.QUADS, DefaultVertexFormat.ENTITY);
+                            PrimitiveTopology.QUADS, format);
                     for (int i = 0; i < count; i++) {
-                        builder.addVertex(positions[i * 3], positions[i * 3 + 1],
-                                positions[i * 3 + 2], colors[i], uvs[i * 2], uvs[i * 2 + 1],
-                                overlays[i], lights[i], normals[i * 3], normals[i * 3 + 1],
-                                normals[i * 3 + 2]);
+                        if (format == DefaultVertexFormat.ENTITY) {
+                            builder.addVertex(positions[i * 3], positions[i * 3 + 1],
+                                    positions[i * 3 + 2], colors[i], uvs[i * 2],
+                                    uvs[i * 2 + 1], overlays[i], lights[i],
+                                    normals[i * 3], normals[i * 3 + 1],
+                                    normals[i * 3 + 2]);
+                        } else {
+                            VertexConsumer consumer = builder.addVertex(positions[i * 3],
+                                    positions[i * 3 + 1], positions[i * 3 + 2]);
+                            if (hasColor) {
+                                consumer.setColor(colors[i]);
+                            }
+                            if (hasUv0) {
+                                consumer.setUv(uvs[i * 2], uvs[i * 2 + 1]);
+                            }
+                            if (hasUv1) {
+                                consumer.setUv1(overlays[i] & 0xFFFF,
+                                        (overlays[i] >>> 16) & 0xFFFF);
+                            }
+                            if (hasUv2) {
+                                consumer.setUv2(lights[i] & 0xFFFF,
+                                        (lights[i] >>> 16) & 0xFFFF);
+                            }
+                            if (hasNormal) {
+                                consumer.setNormal(normals[i * 3], normals[i * 3 + 1],
+                                        normals[i * 3 + 2]);
+                            }
+                        }
                     }
                     try (MeshData data = builder.buildOrThrow()) {
                         ByteBuffer source = data.vertexBuffer();
@@ -1724,12 +2005,36 @@ public final class ClientDisplayGroupBake {
             float ty = matrix.m31();
             float tz = matrix.m32();
             for (int i = 0; i < count; i++) {
-                buffer.addVertex(rotatedPositions[i * 3] + tx,
-                        rotatedPositions[i * 3 + 1] + ty,
-                        rotatedPositions[i * 3 + 2] + tz, colors[i],
-                        uvs[i * 2], uvs[i * 2 + 1], overlays[i], lights[i],
-                        rotatedNormals[i * 3], rotatedNormals[i * 3 + 1],
-                        rotatedNormals[i * 3 + 2]);
+                if (format == DefaultVertexFormat.ENTITY) {
+                    buffer.addVertex(rotatedPositions[i * 3] + tx,
+                            rotatedPositions[i * 3 + 1] + ty,
+                            rotatedPositions[i * 3 + 2] + tz, colors[i],
+                            uvs[i * 2], uvs[i * 2 + 1], overlays[i], lights[i],
+                            rotatedNormals[i * 3], rotatedNormals[i * 3 + 1],
+                            rotatedNormals[i * 3 + 2]);
+                } else {
+                    VertexConsumer consumer = buffer.addVertex(rotatedPositions[i * 3] + tx,
+                            rotatedPositions[i * 3 + 1] + ty,
+                            rotatedPositions[i * 3 + 2] + tz);
+                    if (hasColor) {
+                        consumer.setColor(colors[i]);
+                    }
+                    if (hasUv0) {
+                        consumer.setUv(uvs[i * 2], uvs[i * 2 + 1]);
+                    }
+                    if (hasUv1) {
+                        consumer.setUv1(overlays[i] & 0xFFFF,
+                                (overlays[i] >>> 16) & 0xFFFF);
+                    }
+                    if (hasUv2) {
+                        consumer.setUv2(lights[i] & 0xFFFF,
+                                (lights[i] >>> 16) & 0xFFFF);
+                    }
+                    if (hasNormal) {
+                        consumer.setNormal(rotatedNormals[i * 3], rotatedNormals[i * 3 + 1],
+                                rotatedNormals[i * 3 + 2]);
+                    }
+                }
             }
         }
     }
