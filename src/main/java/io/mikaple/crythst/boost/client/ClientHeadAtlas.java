@@ -46,7 +46,7 @@ import java.util.Optional;
 public final class ClientHeadAtlas {
     private static final int ATLAS_WIDTH = 4096;
     private static final int ATLAS_HEIGHT = 1024;
-    private static final int TILE_WIDTH = 32;
+    private static final int TILE_WIDTH = 64;
     private static final int TILE_HEIGHT = 16;
     private static final int TILES_PER_ROW = ATLAS_WIDTH / TILE_WIDTH;
     private static final int MAX_TILES = (ATLAS_WIDTH / TILE_WIDTH)
@@ -270,7 +270,7 @@ public final class ClientHeadAtlas {
         PUSH.putFloat((float) tile.y / ATLAS_HEIGHT);
         PUSH.putFloat((float) TILE_WIDTH / ATLAS_WIDTH);
         PUSH.putFloat((float) TILE_HEIGHT / ATLAS_HEIGHT);
-        // Source rect: top-left 32x16 of a 64x64 player skin.
+        // Source rect: top 64x16 of a 64x64 player skin (head + hat layers).
         PUSH.putFloat(0.0f);
         PUSH.putFloat(0.0f);
         PUSH.putFloat(TILE_WIDTH / SKIN_TEXELS);
@@ -323,7 +323,8 @@ public final class ClientHeadAtlas {
 
         @Override
         public VertexConsumer addVertex(float x, float y, float z) {
-            return delegate.addVertex(x, y, z);
+            delegate.addVertex(x, y, z);
+            return this;
         }
 
         @Override
