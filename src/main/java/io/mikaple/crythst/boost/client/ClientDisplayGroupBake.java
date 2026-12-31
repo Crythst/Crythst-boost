@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.pipeline.IndexType;
@@ -956,7 +957,7 @@ public final class ClientDisplayGroupBake {
         Matrix4f inverseRoot = new Matrix4f().rotation(rootOrientation).invert();
         LinkedHashMap<RenderType, MeshBuilder> meshes = new LinkedHashMap<>();
         List<Entity> memberList = new ArrayList<>();
-        List<TextBackground> textBackgrounds = new ArrayList<>();
+        Map<RenderType, TextBackgroundMesh> textMeshes = new LinkedHashMap<>();
         Set<Entity> bakedMembers = Collections.newSetFromMap(new IdentityHashMap<>());
         IdentityHashMap<Entity, DisplayEntityRenderState> memberStates = new IdentityHashMap<>();
         QuadInstance instance = new QuadInstance();
@@ -1008,7 +1009,7 @@ public final class ClientDisplayGroupBake {
                 textLocal.rotate(orientation(state));
                 textLocal.mul(state.renderState.transformation()
                         .get(state.interpolationProgress).getMatrix());
-                String failure = bakeTextDisplay(textState, textLocal, textBackgrounds);
+                String failure = bakeTextDisplay(textState, textLocal, textMeshes);
                 if (failure != null) {
                     skips.merge(failure, 1, Integer::sum);
                     continue;
@@ -1161,7 +1162,7 @@ public final class ClientDisplayGroupBake {
 
         if (usedAtlas && !ClientHeadAtlas.finishBatch()) {
             meshes.clear();
-            textBackgrounds.clear();
+            textMeshes.clear();
             memberList.clear();
             bakedMembers.clear();
             memberStates.clear();
@@ -1180,17 +1181,13 @@ public final class ClientDisplayGroupBake {
                     entries.size(), memberList.size(), skips);
         }
         return new BakedGroup(rootEntity, new Quaternionf(rootOrientation), meshes, memberList,
-                bakedMembers, memberStates, textBackgrounds, totalDisplays, totalBlocks,
+                bakedMembers, memberStates, textMeshes, totalDisplays, totalBlocks,
                 rootEntity.getPassengers().size(), dataVersion, stamp, pendingSkin);
-    }
-
-    private record TextBackground(Matrix4f matrix, float width, float height,
-                                  int color, Font.DisplayMode mode, int light) {
     }
 
     private static String bakeTextDisplay(TextDisplayEntityRenderState state,
                                           Matrix4f baseLocal,
-                                          List<TextBackground> backgrounds) {
+                                          Map<RenderType, TextBackgroundMesh> textMeshes) {
         var textState = state.textRenderState;
         var info = state.cachedInfo;
         if (textState == null || info == null) {
@@ -1251,13 +1248,20 @@ public final class ClientDisplayGroupBake {
             local.rotateY((float) Math.PI);
             local.scale(-0.025f, -0.025f, -0.025f);
             local.translate(1.0f - width / 2.0f, -height, 0.0f);
-            backgrounds.add(new TextBackground(local, width, height, backgroundColor,
-                    mode, state.lightCoords));
-            if (!loggedTextBackground) {
-                loggedTextBackground = true;
-                CrythstBoost.LOGGER.info(
-                        "Display text background baked: width={} height={} color={} mode={}",
-                        width, height, backgroundColor, mode);
+            TextRenderable background = font.prepareBackground(-1.0f, -1.0f,
+                    (float) width, (float) height, backgroundColor);
+            RenderType backgroundType = background.renderType(mode);
+            if (backgroundType != null) {
+                TextBackgroundMesh mesh = textMeshes.computeIfAbsent(backgroundType,
+                        ignored -> new TextBackgroundMesh(backgroundType.format()));
+                background.render(local, mesh, state.lightCoords, false);
+                if (!loggedTextBackground) {
+                    loggedTextBackground = true;
+                    CrythstBoost.LOGGER.info(
+                            "Display text background baked: width={} height={} color={} mode={} rt={} fmt={}",
+                            width, height, backgroundColor, mode, backgroundType,
+                            backgroundType.format());
+                }
             }
         }
         return null;
@@ -1482,7 +1486,7 @@ public final class ClientDisplayGroupBake {
         private final List<Entity> memberList;
         private final Set<Entity> bakedMembers;
         private final IdentityHashMap<Entity, DisplayEntityRenderState> memberStates;
-        private final List<TextBackground> textBackgrounds;
+        private final Map<RenderType, TextBackgroundMesh> textMeshes;
         private final int totalDisplays;
         private final int totalBlocks;
         private final int directPassengers;
@@ -1498,7 +1502,7 @@ public final class ClientDisplayGroupBake {
                            Map<RenderType, MeshBuilder> meshes, List<Entity> memberList,
                            Set<Entity> bakedMembers,
                            IdentityHashMap<Entity, DisplayEntityRenderState> memberStates,
-                           List<TextBackground> textBackgrounds,
+                           Map<RenderType, TextBackgroundMesh> textMeshes,
                            int totalDisplays, int totalBlocks, int directPassengers,
                            long dataVersion, long stamp, boolean pendingSkins) {
             this.root = root;
@@ -1507,7 +1511,7 @@ public final class ClientDisplayGroupBake {
             this.memberList = memberList;
             this.bakedMembers = bakedMembers;
             this.memberStates = memberStates;
-            this.textBackgrounds = textBackgrounds;
+            this.textMeshes = textMeshes;
             this.totalDisplays = totalDisplays;
             this.totalBlocks = totalBlocks;
             this.directPassengers = directPassengers;
@@ -1524,16 +1528,8 @@ public final class ClientDisplayGroupBake {
             for (Map.Entry<RenderType, MeshBuilder> entry : meshes.entrySet()) {
                 collector.submitCustomGeometry(poseStack, entry.getKey(), entry.getValue());
             }
-            if (!textBackgrounds.isEmpty()) {
-                poseStack.pushPose();
-                Matrix4f basePose = new Matrix4f(poseStack.last().pose());
-                for (TextBackground background : textBackgrounds) {
-                    poseStack.last().pose().set(basePose).mul(background.matrix);
-                    collector.submitTextBackground(poseStack, -1.0f, -1.0f,
-                            background.width, background.height, background.color,
-                            background.mode, background.light);
-                }
-                poseStack.popPose();
+            for (Map.Entry<RenderType, TextBackgroundMesh> entry : textMeshes.entrySet()) {
+                collector.submitCustomGeometry(poseStack, entry.getKey(), entry.getValue());
             }
         }
 
@@ -1546,6 +1542,176 @@ public final class ClientDisplayGroupBake {
 
     public interface BakedGeometryRenderer extends SubmitNodeCollector.CustomGeometryRenderer {
         boolean crythstboost$preparePersistent(PoseStack.Pose pose);
+    }
+
+    /**
+     * CPU-staged mesh for text-display background quads. Unlike entity group
+     * meshes these use vanilla's grayscale text vertex format and are replayed
+     * into the regular staged text draw each frame, so all backgrounds in a
+     * group collapse into one draw without a custom shader.
+     */
+    static final class TextBackgroundMesh
+            implements VertexConsumer, SubmitNodeCollector.CustomGeometryRenderer {
+        private final VertexFormat format;
+        private final boolean hasColor;
+        private final boolean hasUv0;
+        private final boolean hasUv1;
+        private final boolean hasUv2;
+        private final boolean hasNormal;
+        private float[] positions = new float[3 * 256];
+        private float[] uvs = new float[2 * 256];
+        private float[] normals = new float[3 * 256];
+        private int[] colors = new int[256];
+        private int[] overlays = new int[256];
+        private int[] lights = new int[256];
+        private int count;
+
+        TextBackgroundMesh(VertexFormat format) {
+            this.format = format;
+            this.hasColor = format.contains("Color");
+            this.hasUv0 = format.contains("UV0");
+            this.hasUv1 = format.contains("UV1");
+            this.hasUv2 = format.contains("UV2");
+            this.hasNormal = format.contains("Normal");
+        }
+
+        private void ensure() {
+            if (count == colors.length) {
+                int size = colors.length * 2;
+                positions = java.util.Arrays.copyOf(positions, size * 3);
+                uvs = java.util.Arrays.copyOf(uvs, size * 2);
+                normals = java.util.Arrays.copyOf(normals, size * 3);
+                colors = java.util.Arrays.copyOf(colors, size);
+                overlays = java.util.Arrays.copyOf(overlays, size);
+                lights = java.util.Arrays.copyOf(lights, size);
+            }
+        }
+
+        private int last() {
+            return Math.max(0, count - 1);
+        }
+
+        @Override
+        public VertexConsumer addVertex(float x, float y, float z) {
+            ensure();
+            int index = count++;
+            positions[index * 3] = x;
+            positions[index * 3 + 1] = y;
+            positions[index * 3 + 2] = z;
+            return this;
+        }
+
+        @Override
+        public void addVertex(float x, float y, float z, int color, float u, float v,
+                              int overlayCoords, int lightCoords,
+                              float nx, float ny, float nz) {
+            ensure();
+            int index = count++;
+            positions[index * 3] = x;
+            positions[index * 3 + 1] = y;
+            positions[index * 3 + 2] = z;
+            uvs[index * 2] = u;
+            uvs[index * 2 + 1] = v;
+            normals[index * 3] = nx;
+            normals[index * 3 + 1] = ny;
+            normals[index * 3 + 2] = nz;
+            colors[index] = color;
+            overlays[index] = overlayCoords;
+            lights[index] = lightCoords;
+        }
+
+        @Override
+        public VertexConsumer setColor(int r, int g, int b, int a) {
+            colors[last()] = (a << 24) | (r << 16) | (g << 8) | b;
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setColor(int color) {
+            colors[last()] = color;
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv(float u, float v) {
+            uvs[last() * 2] = u;
+            uvs[last() * 2 + 1] = v;
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv1(int u, int v) {
+            overlays[last()] = (v & 0xFFFF) << 16 | (u & 0xFFFF);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv2(int u, int v) {
+            lights[last()] = (v & 0xFFFF) << 16 | (u & 0xFFFF);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv3(float u, float v) {
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setNormal(float x, float y, float z) {
+            normals[last() * 3] = x;
+            normals[last() * 3 + 1] = y;
+            normals[last() * 3 + 2] = z;
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setLineWidth(float width) {
+            return this;
+        }
+
+        @Override
+        public void render(PoseStack.Pose pose, VertexConsumer buffer) {
+            Matrix4f matrix = pose.pose();
+            Matrix3f normalMatrix = pose.normal();
+            for (int i = 0; i < count; i++) {
+                float x = positions[i * 3];
+                float y = positions[i * 3 + 1];
+                float z = positions[i * 3 + 2];
+                float wx = matrix.m00() * x + matrix.m10() * y + matrix.m20() * z
+                        + matrix.m30();
+                float wy = matrix.m01() * x + matrix.m11() * y + matrix.m21() * z
+                        + matrix.m31();
+                float wz = matrix.m02() * x + matrix.m12() * y + matrix.m22() * z
+                        + matrix.m32();
+                VertexConsumer consumer = buffer.addVertex(wx, wy, wz);
+                if (hasColor) {
+                    consumer.setColor(colors[i]);
+                }
+                if (hasUv0) {
+                    consumer.setUv(uvs[i * 2], uvs[i * 2 + 1]);
+                }
+                if (hasUv1) {
+                    consumer.setUv1(overlays[i] & 0xFFFF,
+                            (overlays[i] >>> 16) & 0xFFFF);
+                }
+                if (hasUv2) {
+                    consumer.setUv2(lights[i] & 0xFFFF,
+                            (lights[i] >>> 16) & 0xFFFF);
+                }
+                if (hasNormal) {
+                    float nx = normals[i * 3];
+                    float ny = normals[i * 3 + 1];
+                    float nz = normals[i * 3 + 2];
+                    consumer.setNormal(
+                            normalMatrix.m00() * nx + normalMatrix.m10() * ny
+                                    + normalMatrix.m20() * nz,
+                            normalMatrix.m01() * nx + normalMatrix.m11() * ny
+                                    + normalMatrix.m21() * nz,
+                            normalMatrix.m02() * nx + normalMatrix.m12() * ny
+                                    + normalMatrix.m22() * nz);
+                }
+            }
+        }
     }
 
     static final class MeshBuilder implements VertexConsumer, BakedGeometryRenderer {
