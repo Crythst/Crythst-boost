@@ -213,6 +213,13 @@ public final class BoostConfig {
      * replay path for unsupported render types or when this is disabled.
      */
     public boolean clientDisplayGroupGpuBuffers = true;
+    /**
+     * Experimental: build a voxel visibility grid for baked display groups and
+     * drop faces whose outward side is completely enclosed/unreachable from
+     * outside. Helps with solid display-built models (dense head mosaics) that
+     * contain hidden interior entities or interior-facing faces.
+     */
+    public boolean clientDisplayGroupOcclusionCull = true;
 
     /** Cache prepared text layout/glyph lists for repeated text submissions. */
     public boolean clientTextCache = true;

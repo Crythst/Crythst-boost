@@ -1180,6 +1180,10 @@ public final class ClientDisplayGroupBake {
             bakedMembers.clear();
             memberStates.clear();
         }
+        int culledQuads = 0;
+        if (!meshes.isEmpty() && BoostConfig.get().clientDisplayGroupOcclusionCull) {
+            culledQuads = cullOccludedQuads(meshes);
+        }
         long dataVersion = dataVersion(rootEntity, memberList);
         if (meshes.isEmpty() && !loggedNoEligibleDetail && entries.size() >= 8) {
             loggedNoEligibleDetail = true;
@@ -1200,13 +1204,277 @@ public final class ClientDisplayGroupBake {
             }
             CrythstBoost.LOGGER.info(
                     "Display group baked: root={} entries={} members={} meshes={} vertices={} "
-                            + "backgrounds={} skips={}",
+                            + "culledQuads={} backgrounds={} skips={}",
                     rootEntity.getType(), entries.size(), memberList.size(), meshes.size(),
-                    vertices, textBackgrounds.size(), skips);
+                    vertices, culledQuads, textBackgrounds.size(), skips);
         }
         return new BakedGroup(rootEntity, new Quaternionf(rootOrientation), meshes, memberList,
                 bakedMembers, memberStates, textBackgrounds, totalDisplays, totalBlocks,
                 rootEntity.getPassengers().size(), dataVersion, stamp, pendingSkin);
+    }
+
+    private static final int OCCLUSION_GRID_TARGET = 160;
+    private static final int OCCLUSION_GRID_MARGIN = 5;
+    private static final int OCCLUSION_MAX_CELLS = 6_000_000;
+
+    /**
+     * Removes baked quads whose entire outward side lies inside an enclosed
+     * volume (hidden interior faces / hidden internal displays). The test is
+     * conservative: any sampled point opening to outside-reachable voxels
+     * keeps the whole quad, and the pass is skipped if the grid cannot be
+     * built or if it would drop implausibly almost all geometry.
+     */
+    private static int cullOccludedQuads(Map<RenderType, MeshBuilder> meshes) {
+        try {
+            float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY,
+                    minZ = Float.POSITIVE_INFINITY;
+            float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY,
+                    maxZ = Float.NEGATIVE_INFINITY;
+            int totalQuads = 0;
+            for (MeshBuilder mesh : meshes.values()) {
+                int quads = mesh.count / 4;
+                totalQuads += quads;
+                for (int i = 0; i < mesh.count; i++) {
+                    float x = mesh.positions[i * 3];
+                    float y = mesh.positions[i * 3 + 1];
+                    float z = mesh.positions[i * 3 + 2];
+                    if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)) {
+                        return 0;
+                    }
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                    if (z < minZ) minZ = z;
+                    if (x > maxX) maxX = x;
+                    if (y > maxY) maxY = y;
+                    if (z > maxZ) maxZ = z;
+                }
+            }
+            if (totalQuads < 32) {
+                return 0;
+            }
+            float extentX = maxX - minX;
+            float extentY = maxY - minY;
+            float extentZ = maxZ - minZ;
+            float maxExtent = Math.max(extentX, Math.max(extentY, extentZ));
+            if (!(maxExtent > 1.0E-5f)) {
+                return 0;
+            }
+            float cell = maxExtent / (float) (OCCLUSION_GRID_TARGET - 2 * OCCLUSION_GRID_MARGIN);
+            if (!(cell > 1.0E-6f)) {
+                return 0;
+            }
+            int nx = Math.max(1, (int) Math.ceil(extentX / cell)) + 1
+                    + 2 * OCCLUSION_GRID_MARGIN;
+            int ny = Math.max(1, (int) Math.ceil(extentY / cell)) + 1
+                    + 2 * OCCLUSION_GRID_MARGIN;
+            int nz = Math.max(1, (int) Math.ceil(extentZ / cell)) + 1
+                    + 2 * OCCLUSION_GRID_MARGIN;
+            long cellsLong = (long) nx * ny * nz;
+            if (cellsLong > OCCLUSION_MAX_CELLS) {
+                float scale = (float) Math.cbrt((double) cellsLong / OCCLUSION_MAX_CELLS);
+                cell *= scale * 1.01f;
+                nx = Math.max(1, (int) Math.ceil(extentX / cell)) + 1
+                        + 2 * OCCLUSION_GRID_MARGIN;
+                ny = Math.max(1, (int) Math.ceil(extentY / cell)) + 1
+                        + 2 * OCCLUSION_GRID_MARGIN;
+                nz = Math.max(1, (int) Math.ceil(extentZ / cell)) + 1
+                        + 2 * OCCLUSION_GRID_MARGIN;
+                cellsLong = (long) nx * ny * nz;
+                if (cellsLong > OCCLUSION_MAX_CELLS) {
+                    return 0;
+                }
+            }
+            int cells = (int) cellsLong;
+            float originX = minX - OCCLUSION_GRID_MARGIN * cell;
+            float originY = minY - OCCLUSION_GRID_MARGIN * cell;
+            float originZ = minZ - OCCLUSION_GRID_MARGIN * cell;
+            int yz = ny * nz;
+            byte[] grid = new byte[cells];
+            int[] cornersX = new int[4];
+            float[] px = new float[4];
+            float[] py = new float[4];
+            float[] pz = new float[4];
+            float spacing = cell * 0.45f;
+
+            for (MeshBuilder mesh : meshes.values()) {
+                int quads = mesh.count / 4;
+                for (int q = 0; q < quads; q++) {
+                    int base = q * 4;
+                    for (int v = 0; v < 4; v++) {
+                        int index = (base + v) * 3;
+                        px[v] = mesh.positions[index];
+                        py[v] = mesh.positions[index + 1];
+                        pz[v] = mesh.positions[index + 2];
+                    }
+                    float lenU = Math.max(dist(px[0], py[0], pz[0], px[1], py[1], pz[1]),
+                            dist(px[3], py[3], pz[3], px[2], py[2], pz[2]));
+                    float lenV = Math.max(dist(px[0], py[0], pz[0], px[3], py[3], pz[3]),
+                            dist(px[1], py[1], pz[1], px[2], py[2], pz[2]));
+                    int nu = Math.max(2, Math.min(40, (int) Math.ceil(lenU / spacing) + 1));
+                    int nv = Math.max(2, Math.min(40, (int) Math.ceil(lenV / spacing) + 1));
+                    for (int iu = 0; iu < nu; iu++) {
+                        float u = iu / (float) (nu - 1);
+                        for (int iv = 0; iv < nv; iv++) {
+                            float v = iv / (float) (nv - 1);
+                            float w0 = (1 - u) * (1 - v);
+                            float w1 = u * (1 - v);
+                            float w2 = u * v;
+                            float w3 = (1 - u) * v;
+                            float x = w0 * px[0] + w1 * px[1] + w2 * px[2] + w3 * px[3];
+                            float y = w0 * py[0] + w1 * py[1] + w2 * py[2] + w3 * py[3];
+                            float z = w0 * pz[0] + w1 * pz[1] + w2 * pz[2] + w3 * pz[3];
+                            int ix = clamp((int) Math.floor((x - originX) / cell), nx);
+                            int iy = clamp((int) Math.floor((y - originY) / cell), ny);
+                            int iz = clamp((int) Math.floor((z - originZ) / cell), nz);
+                            grid[ix * yz + iy * nz + iz] = 1;
+                        }
+                    }
+                }
+            }
+
+            // Flood-fill exterior empty cells from a guaranteed empty border cell.
+            int[] queue = new int[cells];
+            int head = 0, tail = 0;
+            if (grid[0] != 0) {
+                return 0;
+            }
+            grid[0] = 2;
+            queue[tail++] = 0;
+            while (head < tail) {
+                int index = queue[head++];
+                int ix = index / yz;
+                int rem = index - ix * yz;
+                int iy = rem / nz;
+                int iz = rem - iy * nz;
+                if (ix > 0) tail = visit(grid, queue, tail, index - yz);
+                if (ix + 1 < nx) tail = visit(grid, queue, tail, index + yz);
+                if (iy > 0) tail = visit(grid, queue, tail, index - nz);
+                if (iy + 1 < ny) tail = visit(grid, queue, tail, index + nz);
+                if (iz > 0) tail = visit(grid, queue, tail, index - 1);
+                if (iz + 1 < nz) tail = visit(grid, queue, tail, index + 1);
+                // visit() appends at queue[tail] and returns new tail.
+            }
+            // The loop above uses tail through visit but while condition checks
+            // head < tail captured dynamically; update tail via helper result.
+            return applyOcclusionMasks(meshes, grid, nx, ny, nz, cell,
+                    originX, originY, originZ, totalQuads);
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private static int visit(byte[] grid, int[] queue, int tail, int index) {
+        if (grid[index] == 0) {
+            grid[index] = 2;
+            queue[tail++] = index;
+        }
+        return tail;
+    }
+
+    private static int clamp(int value, int size) {
+        return value < 0 ? 0 : (value >= size ? size - 1 : value);
+    }
+
+    private static float dist(float x0, float y0, float z0,
+                              float x1, float y1, float z1) {
+        float dx = x1 - x0;
+        float dy = y1 - y0;
+        float dz = z1 - z0;
+        return (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    private static int applyOcclusionMasks(Map<RenderType, MeshBuilder> meshes,
+                                            byte[] grid, int nx, int ny, int nz,
+                                            float cell, float originX, float originY,
+                                            float originZ, int totalQuads) {
+        int yz = ny * nz;
+        int culled = 0;
+        int keptTotal = 0;
+        IdentityHashMap<MeshBuilder, boolean[]> masks = new IdentityHashMap<>();
+        for (MeshBuilder mesh : meshes.values()) {
+            int quads = mesh.count / 4;
+            boolean[] keep = new boolean[quads];
+            masks.put(mesh, keep);
+            for (int q = 0; q < quads; q++) {
+                int base = q * 4;
+                float[] px = new float[4];
+                float[] py = new float[4];
+                float[] pz = new float[4];
+                float nxSum = 0, nySum = 0, nzSum = 0;
+                for (int v = 0; v < 4; v++) {
+                    int index = (base + v) * 3;
+                    px[v] = mesh.positions[index];
+                    py[v] = mesh.positions[index + 1];
+                    pz[v] = mesh.positions[index + 2];
+                    nxSum += mesh.normals[index];
+                    nySum += mesh.normals[index + 1];
+                    nzSum += mesh.normals[index + 2];
+                }
+                float nLen = (float) Math.sqrt(nxSum * nxSum + nySum * nySum + nzSum * nzSum);
+                if (nLen < 1.0E-6f) {
+                    float ax = px[1] - px[0], ay = py[1] - py[0], az = pz[1] - pz[0];
+                    float bx = px[2] - px[0], by = py[2] - py[0], bz = pz[2] - pz[0];
+                    nxSum = ay * bz - az * by;
+                    nySum = az * bx - ax * bz;
+                    nzSum = ax * by - ay * bx;
+                    nLen = (float) Math.sqrt(nxSum * nxSum + nySum * nySum + nzSum * nzSum);
+                    if (nLen < 1.0E-6f) {
+                        keep[q] = true;
+                        keptTotal++;
+                        continue;
+                    }
+                }
+                float fnx = nxSum / nLen, fny = nySum / nLen, fnz = nzSum / nLen;
+                boolean visible = false;
+                for (int iu = 0; iu < 5 && !visible; iu++) {
+                    float u = 0.1f + 0.8f * iu / 4.0f;
+                    for (int iv = 0; iv < 5 && !visible; iv++) {
+                        float v = 0.1f + 0.8f * iv / 4.0f;
+                        float w0 = (1 - u) * (1 - v);
+                        float w1 = u * (1 - v);
+                        float w2 = u * v;
+                        float w3 = (1 - u) * v;
+                        float x = w0 * px[0] + w1 * px[1] + w2 * px[2] + w3 * px[3];
+                        float y = w0 * py[0] + w1 * py[1] + w2 * py[2] + w3 * py[3];
+                        float z = w0 * pz[0] + w1 * pz[1] + w2 * pz[2] + w3 * pz[3];
+                        for (int attempt = 0; attempt < 2; attempt++) {
+                            float offset = cell * (attempt == 0 ? 2.0f : 4.0f);
+                            float ox = x + fnx * offset;
+                            float oy = y + fny * offset;
+                            float oz = z + fnz * offset;
+                            int ix = (int) Math.floor((ox - originX) / cell);
+                            int iy = (int) Math.floor((oy - originY) / cell);
+                            int iz = (int) Math.floor((oz - originZ) / cell);
+                            if (ix < 0 || iy < 0 || iz < 0
+                                    || ix >= nx || iy >= ny || iz >= nz) {
+                                visible = true;
+                                break;
+                            }
+                            if (grid[ix * yz + iy * nz + iz] == 2) {
+                                visible = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                keep[q] = visible;
+                if (visible) {
+                    keptTotal++;
+                } else {
+                    culled++;
+                }
+            }
+        }
+        if (totalQuads < 64 || keptTotal == 0 || keptTotal * 20 < totalQuads) {
+            return 0;
+        }
+        for (Map.Entry<MeshBuilder, boolean[]> entry : masks.entrySet()) {
+            entry.getKey().applyQuadMask(entry.getValue());
+        }
+        CrythstBoost.LOGGER.info(
+                "Display group occlusion cull: quads {} -> {} (culled {})",
+                totalQuads, keptTotal, culled);
+        return culled;
     }
 
     private record TextBackground(Matrix4f matrix, float width, float height,
@@ -1713,6 +1981,33 @@ public final class ClientDisplayGroupBake {
 
         int vertexCount() {
             return count;
+        }
+
+        void applyQuadMask(boolean[] keep) {
+            int quads = count / 4;
+            int writeQuad = 0;
+            for (int q = 0; q < quads; q++) {
+                if (!keep[q]) {
+                    continue;
+                }
+                int src = q * 4;
+                int dst = writeQuad * 4;
+                if (dst != src) {
+                    for (int v = 0; v < 4; v++) {
+                        int si = src + v;
+                        int di = dst + v;
+                        System.arraycopy(positions, si * 3, positions, di * 3, 3);
+                        System.arraycopy(uvs, si * 2, uvs, di * 2, 2);
+                        System.arraycopy(normals, si * 3, normals, di * 3, 3);
+                        colors[di] = colors[si];
+                        overlays[di] = overlays[si];
+                        lights[di] = lights[si];
+                    }
+                }
+                writeQuad++;
+            }
+            count = writeQuad * 4;
+            cachedTransform = false;
         }
 
         @Override
